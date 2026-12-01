@@ -32,7 +32,6 @@ function fmtDur(sec) {
   if (m < 60) return `${m}분`;
   return `${Math.floor(m / 60)}시간${m % 60 ? ` ${m % 60}분` : ''}`;
 }
-function fmtDurShort(sec) { if (sec == null) return '—'; const m = Math.round(sec / 60); return m < 60 ? `${m}분` : `${Math.floor(m / 60)}시간${m % 60 ? `${m % 60}분` : ''}`; }
 function fmtDist(m) { if (m == null) return '—'; return m < 1000 ? `${Math.round(m / 10) * 10}m` : `${(m / 1000).toFixed(m < 10000 ? 1 : 0)}km`; }
 const fmtUSD = (n) => (n == null ? '—' : `$${n % 1 ? n.toFixed(2) : n}`);
 const round2 = (n) => Math.round(n * 100) / 100;
@@ -136,7 +135,7 @@ async function routeOSM(seg) {
 /* ---------------- 경로: Google ---------------- */
 function loadGoogle(key) {
   // 키가 틀리거나 리퍼러 제한에 걸리면 Google이 이 함수를 부른다
-  window.gm_authFailure = () => { state.gAuthFailed = true; onGoogleFailure('API 키 인증에 실패했습니다'); };
+  window.gm_authFailure = () => { state.gAuthFailed = true; onGoogleFailure('API 키 인증에 실패했어요'); };
   if (window.google?.maps?.importLibrary) return Promise.resolve();
   return new Promise((resolve, reject) => {
     /* eslint-disable */
@@ -378,8 +377,24 @@ async function loadWeather(day) {
 }
 
 /* ---------------- 지도 뷰 ---------------- */
-const BED = '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M3 6h2v7h6V8h7a3 3 0 0 1 3 3v7h-2v-2H5v2H3V6Zm5 6a2 2 0 1 1 0-4 2 2 0 0 1 0 4Z"/></svg>';
+// 아이콘: lucide 선 아이콘(stroke 1.5)을 인라인으로
+const ICON = {
+  bed: '<path d="M2 4v16"/><path d="M2 8h18a2 2 0 0 1 2 2v10"/><path d="M2 17h20"/><path d="M6 8v9"/>',
+  ext: '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+  nav: '<polygon points="3 11 22 2 13 21 11 13 3 11"/>',
+};
+const icon = (name, size = 16, sw = 1.5) => `<svg class="ic" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[name]}</svg>`;
+const BED = icon('bed', 14, 2);
+// 서명: 노선도식 역 표시. 방문지는 흰 원 + 진한 테두리 + 번호, 숙소는 둥근 사각 '종점'
 function markerHTML(m) { return `<div class="marker${m.hotel ? ' hotel' : ''}${m.label.length > 2 ? ' wide' : ''}${m.small ? ' sm' : ''}">${m.hotel ? BED : esc(m.label)}</div>`; }
+// 이동수단 색이 아주 어두우면(우버 검정) 다크 화면의 목록에서는 밝은 회색으로 보이게 표시
+function modeAttrs(mode) {
+  const c = String(mode.color || '#888').replace('#', '');
+  const v = c.length === 3 ? c.split('').map((x) => x + x).join('') : c;
+  const lum = [0, 2, 4].map((k) => parseInt(v.slice(k, k + 2), 16) / 255).reduce((a, x, k) => a + x * [0.2126, 0.7152, 0.0722][k], 0);
+  return `style="--mc:${mode.color}"${lum < 0.12 ? ' data-ink' : ''}`;
+}
+const isInk = (mode) => modeAttrs(mode).includes('data-ink');
 function segStyle(seg) {
   if (seg.status === 'unknown') return { color: seg.mode.color, weight: 3, opacity: 0.55, dash: 'long' };
   return { color: seg.mode.color, weight: 5, opacity: 0.92, dash: seg.mode.dashed ? 'dot' : null };
@@ -493,7 +508,7 @@ class GoogleView {
 /* ---------------- 렌더링 ---------------- */
 function renderTabs() {
   const tabs = $('#tabs');
-  tabs.innerHTML = `<button class="tab tab-all" role="tab" id="tabAll" aria-selected="${state.dayIdx === -1}" aria-controls="day" data-idx="-1"><b>전체</b><span>요약</span></button>` + state.trip.days.map((d, idx) => {
+  tabs.innerHTML = `<button class="tab tab-all" role="tab" id="tabAll" aria-selected="${state.dayIdx === -1}" aria-controls="day" data-idx="-1"><b>전체</b><span>${state.trip.days.length}일</span></button>` + state.trip.days.map((d, idx) => {
     const p = dateParts(d.date);
     return `<button class="tab" role="tab" id="tab${idx}" aria-selected="${idx === state.dayIdx}" aria-controls="day" data-idx="${idx}"><b>${d.day}일차</b><span>${p.m}/${p.d} ${p.wd}</span></button>`;
   }).join('');
@@ -506,8 +521,12 @@ function feeText(p) {
   if (p.feeUSD === null) return '<span>입장료 미확인</span>';
   if (p.feeUSD === 0) return '<span>무료</span>';
   const n = state.settings.people;
-  return `<span>입장료 $${p.feeUSD} × ${n}명 = ${fmtUSD(round2(p.feeUSD * n))}</span>`;
+  return `<span class="num">입장료 $${p.feeUSD} × ${n}명 = ${fmtUSD(round2(p.feeUSD * n))}</span>`;
 }
+function stopMetaHTML(pl) {
+  return `${feeText(pl)}<a class="quiet-link" href="${mapsSearchURL(pl)}" target="_blank" rel="noopener">지도${icon('ext', 12)}</a>`;
+}
+const isCaution = (note) => /확인|휴관|주의/.test(note || ''); // 진짜 확인이 필요한 메모만 경고색
 function mapsSearchURL(p) { return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.query)}`; }
 function mapsDirURL(seg) {
   const tm = { DRIVE: 'driving', WALK: 'walking', TRANSIT: 'transit' }[seg.mode.routeMode] || 'driving';
@@ -533,66 +552,94 @@ function renderDay() {
     const hotel = pl.type === 'hotel';
     items.push(`<li class="stop" data-place="${esc(s.place)}">
       <span class="marker${hotel ? ' hotel' : ''}">${hotel ? BED : labels[idx]}</span>
-      <div><div class="name">${esc(pl.name)}</div>
-        <div class="meta">${feeText(pl)}<a href="${mapsSearchURL(pl)}" target="_blank" rel="noopener">Google 지도</a></div>
-        ${s.note ? `<div class="note">${esc(s.note)}</div>` : ''}</div>
+      <div class="stop-body"><div class="name">${esc(pl.name)}</div>
+        <div class="meta">${stopMetaHTML(pl)}</div>
+        ${s.note ? `<div class="note${isCaution(s.note) ? ' caution' : ''}">${esc(s.note)}</div>` : ''}</div>
       <span class="time${s.time ? '' : ' none'}">${s.time ? esc(s.time) : ''}</span>
     </li>`);
   });
 
   $('#day').innerHTML = `
     <div class="day-head">
-      <h2>${day.day}일차 · ${esc(day.title || '')}</h2>
-      <div class="date">${p.y}년 ${p.m}월 ${p.d}일 (${p.wd})</div>
-      ${stay ? `<div class="stay">${BED}<span>숙소: ${esc(stay.name)}</span></div>` : '<div class="stay"><span>이날은 숙박 없음</span></div>'}
-      <div class="wx" id="wx"></div>
+      <div class="eyebrow">${day.day}일차 <span>${p.m}월 ${p.d}일 ${p.wd}요일</span></div>
+      <h2>${esc(day.title || '')}</h2>
+      <div class="head-meta">
+        ${stay ? `<span class="stay">${BED}${esc(stay.name)}</span>` : '<span class="stay">숙박 없음</span>'}
+        <span class="wx" id="wx"></span>
+      </div>
     </div>
-    <dl class="summary" id="summary"></dl>
-    <p class="summary-note" id="summaryNote"></p>
+    <section class="today" aria-label="이날 이동 요약">
+      <div class="strip" id="strip"></div>
+      <dl class="summary" id="summary"></dl>
+      <ul class="summary-note" id="summaryNote"></ul>
+    </section>
     <ol class="timeline">${items.join('')}</ol>
     <div class="foot">
-      <p>시각은 제안값이고, 자동차 시간은 ${state.engine === 'google' ? 'Google 경로 기준' : '교통 정체를 반영하지 않은 OpenStreetMap 추정치'}입니다.</p>
-      <p>대중교통은 ${state.engine === 'google' ? 'Google 경로를 쓰고, 조회 기간 밖이면 ' : ''}<a href="https://transitous.org/sources/" target="_blank" rel="noopener">Transitous</a>(공개 시간표 데이터)로 조회합니다. 여행일 시간표가 아직 없으면 가장 가까운 같은 요일 시간표로 추정합니다.</p>
-      <p>입장료는 성인 1인 요금 × 인원으로 계산합니다. 요금·운영시간은 출발 전에 다시 확인하세요.</p>
+      <p>시각은 제안값이에요. 자동차 시간은 ${state.engine === 'google' ? 'Google 경로 기준이에요' : '교통 정체를 반영하지 않은 OpenStreetMap 추정치예요'}.</p>
+      <p>대중교통은 ${state.engine === 'google' ? 'Google 경로를 쓰고, 조회 기간 밖이면 ' : ''}<a href="https://transitous.org/sources/" target="_blank" rel="noopener">Transitous</a>(공개 시간표 데이터)로 찾아요. 여행일 시간표가 아직 없으면 가장 가까운 같은 요일 시간표로 추정해요.</p>
+      <p>입장료는 성인 1인 요금 × 인원이에요. 요금과 운영시간은 출발 전에 다시 확인하세요.</p>
       <p>소스·문의: <a href="https://github.com/wonithink-a11y/trip-planner" target="_blank" rel="noopener">github.com/wonithink-a11y/trip-planner</a></p>
     </div>`;
   updateSummary();
+  updateStrip();
   drawDayOnMap(day, labels);
   resolveRoutes(day);
   loadWeather(day);
   const tab = $(`#tab${state.dayIdx}`); tab?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
 }
 
-function sourceBadge(seg) {
-  if (seg.source === 'google') return '<span class="badge ok">Google</span>';
-  if (seg.source === 'transitous') return seg.asOf ? `<span class="badge" title="${esc(seg.asOf)} 같은 요일 시간표로 조회">현재 시간표 추정</span>` : '<span class="badge">시간표 조회</span>';
-  return '<span class="badge">OSM 추정</span>';
+function sourceNote(seg) {
+  if (seg.source === 'transitous') return seg.asOf ? '같은 요일 시간표 기준' : '';
+  return '';
 }
 function segHTML(seg) {
   const kind = fareKind(seg.modeKey);
-  const rail = `<span class="rail${seg.mode.dashed ? ' dash' : ''}${seg.status === 'unknown' ? ' unknown' : ''}" style="border-color:${seg.mode.color}"></span>`;
+  const rail = `<span class="rail${seg.mode.dashed ? ' dash' : ''}${seg.status === 'unknown' ? ' unknown' : ''}"></span>`;
   let stat;
-  if (seg.status === 'pending') stat = '<span class="loading">경로 계산 중…</span>';
-  else if (seg.status === 'unknown') stat = `<span class="badge warn">경로 미확인</span><span class="stat">${seg.unknownWhy || ''}</span>`;
-  else stat = `<span class="stat">${fmtDur(seg.seconds)} · ${fmtDist(seg.meters)}</span>${sourceBadge(seg)}`;
-  const lines = seg.lines?.length ? `<span class="lines">${esc(seg.lines.join(' → '))}</span>` : '';
-  const warnModes = seg.modeMiss ? `<span class="badge warn">지정 수단(${esc(seg.transitModes.join(','))}) 경로 없음</span>` : '';
-  const stale = seg.stale ? '<span class="badge">오프라인 저장본</span>' : '';
+  if (seg.status === 'pending') stat = '<span class="muted">경로 계산 중…</span>';
+  else if (seg.status === 'unknown') stat = `<span class="caution-text">경로 미확인</span><span class="muted">${esc(seg.unknownWhy || '')}</span>`;
+  else stat = `<span class="num">${fmtDur(seg.seconds)}</span><span class="muted num">${fmtDist(seg.meters)}</span>`;
+  const extra = [seg.modeMiss ? `<span class="caution-text">지정 수단(${esc(seg.transitModes.join(', '))}) 경로 없음</span>` : '', seg.stale ? '<span class="muted">오프라인 저장본</span>' : ''].join('');
+  const linesTxt = seg.lines?.length ? esc(seg.lines.join(' → ')) : '';
+  const srcTxt = sourceNote(seg);
+  const lines = linesTxt || srcTxt ? `<div class="seg-lines">${linesTxt}${srcTxt ? `<span class="muted">${srcTxt}</span>` : ''}</div>` : '';
   let fareUI = '';
   if (kind) {
     const f = segFare(seg); const input = state.fares[seg.key];
-    const ph = seg.modeKey === 'uber' ? (uberEstimate(seg) != null ? `추정 ${uberEstimate(seg)}` : '요금') : kind === 'perPerson' ? (seg.gFarePP != null ? String(seg.gFarePP) : '0.00') : '요금';
+    const est = seg.modeKey === 'uber' ? uberEstimate(seg) : null;
+    const ph = seg.modeKey === 'uber' ? (est != null ? `추정 ${est}` : '') : kind === 'perPerson' ? (seg.gFarePP != null ? String(seg.gFarePP) : '') : '';
     const label = kind === 'perPerson' ? '1인 $' : '$';
-    const res = f.total == null ? '' : kind === 'perPerson' ? `× ${state.settings.people}명 = ${fmtUSD(f.total)}${f.src === 'google' ? ' (Google)' : ''}` : f.src === 'estimate' ? '<span class="badge">가정 단가 추정</span>' : '';
-    fareUI = `<label class="fare">${label}<input inputmode="decimal" data-fare="${esc(seg.key)}" value="${input ?? ''}" placeholder="${esc(ph)}" aria-label="${esc(seg.mode.label)} 요금"></label><span>${res}</span>`;
+    const res = f.total == null || kind !== 'perPerson' ? '' : `<span class="muted num">× ${state.settings.people}명 = ${fmtUSD(f.total)}</span>`;
+    fareUI = `<label class="fare"><span>${label}</span><input inputmode="decimal" data-fare="${esc(seg.key)}" value="${input ?? ''}" placeholder="${esc(ph)}" aria-label="${esc(seg.mode.label)} 요금"></label>${res}`;
   }
-  return `<li class="seg" data-seg="${seg.i}">${rail}
+  return `<li class="seg" data-seg="${seg.i}" ${modeAttrs(seg.mode)}>${rail}
     <div class="seg-card" data-seg-card="${seg.i}">
-      <div class="seg-top"><span class="mode" style="color:${seg.mode.color}">${esc(seg.mode.label)}</span>${stat}${stale}${warnModes}</div>${lines ? `<div class="seg-lines">${lines}</div>` : ''}
-      <div class="seg-row">${fareUI}<a href="${mapsDirURL(seg)}" target="_blank" rel="noopener">길찾기 ↗</a></div>
+      <div class="seg-top"><span class="mode">${esc(seg.mode.label)}</span>${stat}${extra}</div>${lines}
+      <div class="seg-row">${fareUI}<a class="quiet-link dir" href="${mapsDirURL(seg)}" target="_blank" rel="noopener">${icon('nav', 13)}길찾기</a></div>
     </div></li>`;
 }
 
+/* 순간: 오늘의 노선도 띠. 정류장을 역 점으로, 사이를 이동수단 색으로 소요시간에 비례해 그린다 */
+function stripHTML(day, segs) {
+  if (!segs.length) return '';
+  const labels = stopLabels(day);
+  const w = segs.map((s) => (s.status === 'ok' ? Math.max(4, s.seconds / 60) : 10));
+  const total = w.reduce((a, x) => a + x, 0);
+  const parts = [];
+  day.stops.forEach((st, k) => {
+    const hotel = placeOf(st.place).type === 'hotel';
+    parts.push(`<button class="st marker sm${hotel ? ' hotel' : ''}" data-place="${esc(st.place)}" aria-label="${esc(placeOf(st.place).name)}">${hotel ? BED : labels[k]}</button>`);
+    const s = segs[k]; if (!s) return;
+    const share = w[k] / total;
+    const cap = s.status === 'ok' && share > 0.16 ? fmtDur(s.seconds) : '';
+    parts.push(`<button class="sg${s.mode.dashed ? ' dash' : ''}${s.status !== 'ok' ? ' unknown' : ''}"${isInk(s.mode) ? ' data-ink' : ''} style="--mc:${s.mode.color};flex-grow:${w[k].toFixed(1)}" data-seg-strip="${s.i}" aria-label="${esc(s.mode.label)} ${s.status === 'ok' ? fmtDur(s.seconds) : ''}"><i></i>${cap ? `<span>${cap}</span>` : ''}</button>`);
+  });
+  return `<div class="strip-track">${parts.join('')}</div>`;
+}
+function updateStrip() {
+  const el = $('#strip'); if (!el || state.dayIdx < 0) return;
+  el.innerHTML = stripHTML(state.trip.days[state.dayIdx], state.segs);
+}
 function updateSeg(seg) {
   const li = $(`[data-seg="${seg.i}"]`);
   if (li) {
@@ -601,6 +648,7 @@ function updateSeg(seg) {
   }
   state.view?.setSeg(seg);
   updateSummary();
+  updateStrip();
 }
 
 function dayStats(day, segs) {
@@ -628,17 +676,16 @@ function updateSummary() {
   const segs = state.segs;
   const { sec, m, transport, adm, estimated, fareMissing, admUnknown, unknown, pending } = dayStats(day, segs);
   $('#summary').innerHTML = `
-    <div><dt>이동 시간</dt><dd>${pending === segs.length ? '…' : fmtDurShort(sec)}</dd></div>
-    <div><dt>이동 거리</dt><dd>${pending === segs.length ? '…' : fmtDist(m)}</dd></div>
+    <div><dt>이동</dt><dd>${pending === segs.length ? '…' : fmtDur(sec)}</dd></div>
+    <div><dt>거리</dt><dd>${pending === segs.length ? '…' : fmtDist(m)}</dd></div>
     <div><dt>교통비</dt><dd>${fmtUSD(round2(transport))}</dd></div>
     <div><dt>입장료</dt><dd>${fmtUSD(round2(adm))}</dd></div>`;
-  const notes = [];
-  if (unknown) notes.push(`<b>경로 미확인 ${unknown}구간</b>은 시간·거리 합계에서 빠졌습니다`);
-  if (estimated) notes.push('교통비에 우버 가정 단가 추정이 포함됐습니다');
-  if (fareMissing) notes.push(`요금 미입력 ${fareMissing}구간`);
-  if (admUnknown.length) notes.push(`입장료 미확인: ${admUnknown.map(esc).join(', ')}`);
-  $('#summaryNote').innerHTML = notes.length ? notes.join(' · ') : `${state.settings.people}명 기준 합계 · 교통비 ${fmtUSD(round2(transport))} + 입장료 ${fmtUSD(round2(adm))} = <b style="color:var(--text)">${fmtUSD(round2(transport + adm))}</b>`;
-  if (notes.length) $('#summaryNote').innerHTML += ` · 총 ${fmtUSD(round2(transport + adm))}`;
+  const notes = [`<li class="total">${state.settings.people}명 합계 <b class="num">${fmtUSD(round2(transport + adm))}</b></li>`];
+  if (unknown) notes.push(`<li class="caution-text">경로 미확인 ${unknown}구간은 이동 합계에서 빠졌어요</li>`);
+  if (estimated) notes.push('<li>우버 요금은 가정 단가로 추정했어요</li>');
+  if (fareMissing) notes.push(`<li>요금 미입력 ${fareMissing}구간</li>`);
+  if (admUnknown.length) notes.push(`<li>입장료 미확인 ${admUnknown.map(esc).join(', ')}</li>`);
+  $('#summaryNote').innerHTML = notes.join('');
 }
 
 function drawDayOnMap(day, labels) {
@@ -725,16 +772,18 @@ function renderOverview() {
   const checks = LS.get(KEY.checks, {});
   $('#day').innerHTML = `
     <div class="day-head">
-      <h2>전체 일정</h2>
-      <div class="date">${first.y}년 ${first.m}월 ${first.d}일 (${first.wd}) ~ ${last.m}월 ${last.d}일 (${last.wd}) · ${days.length}일 · ${state.settings.people}명</div>
+      <div class="eyebrow">전체 <span>${days.length}일, ${state.settings.people}명</span></div>
+      <h2>${first.m}월 ${first.d}일 ${first.wd}요일 ~ ${last.m}월 ${last.d}일 ${last.wd}요일</h2>
     </div>
-    <dl class="summary" id="summary"></dl>
-    <p class="summary-note" id="summaryNote">경로 계산 중…</p>
+    <section class="today" aria-label="전체 이동 요약">
+      <dl class="summary" id="summary"></dl>
+      <ul class="summary-note" id="summaryNote"><li>경로 계산 중…</li></ul>
+    </section>
     <table class="ov">
       <thead><tr><th>일차</th><th>이동</th><th>교통비</th><th>입장료</th></tr></thead>
       <tbody>${days.map((d, k) => { const p = dateParts(d.date); return `<tr data-idx="${k}" tabindex="0"><td><b>${d.day}일차</b> <span>${p.m}/${p.d} ${p.wd}</span><div class="ov-title">${esc(d.title || '')}</div></td><td data-c="time">…</td><td data-c="fare">…</td><td data-c="adm">…</td></tr>`; }).join('')}</tbody>
     </table>
-    ${checklist.length ? `<section class="checklist"><h3>출발 전 확인할 것 <small id="checkCount"></small></h3>
+    ${checklist.length ? `<section class="checklist"><h3>출발 전 확인할 것 <small id="checkCount" class="num"></small></h3>
       <ul>${checklist.map((t, k) => { const id = `c${k}:${t.slice(0, 24)}`; return `<li><label><input type="checkbox" data-check="${esc(id)}" ${checks[id] ? 'checked' : ''}><span>${esc(t)}</span></label></li>`; }).join('')}</ul>
       <p class="hint">체크 상태는 이 브라우저에만 저장됩니다.</p></section>` : ''}
     <div class="foot">
@@ -779,25 +828,24 @@ function updateOverview() {
     const st = dayStats(d, segs);
     const row = $(`.ov tr[data-idx="${k}"]`); if (!row) return;
     const done = st.pending === 0;
-    row.querySelector('[data-c="time"]').innerHTML = done ? `${fmtDurShort(st.sec)}<span>${fmtDist(st.m)}${st.unknown ? ` · 미확인 ${st.unknown}` : ''}</span>` : '…';
+    row.querySelector('[data-c="time"]').innerHTML = done ? `${fmtDur(st.sec)}<span>${fmtDist(st.m)}${st.unknown ? ` · 미확인 ${st.unknown}` : ''}</span>` : '…';
     row.querySelector('[data-c="fare"]').innerHTML = done ? `${fmtUSD(st.transport)}${st.fareMissing ? `<span>미입력 ${st.fareMissing}</span>` : ''}` : '…';
     row.querySelector('[data-c="adm"]').innerHTML = `${fmtUSD(st.adm)}${st.admUnknown.length ? '<span>+미확인</span>' : ''}`;
     T.sec += st.sec; T.m += st.m; T.transport += st.transport; T.adm += st.adm; T.unknown += st.unknown; T.pending += st.pending;
     T.estimated ||= st.estimated; T.fareMissing = (T.fareMissing || 0) + st.fareMissing; T.admUnknown.push(...st.admUnknown);
   });
   $('#summary').innerHTML = `
-    <div><dt>총 이동 시간</dt><dd>${fmtDurShort(T.sec)}</dd></div>
-    <div><dt>총 거리</dt><dd>${fmtDist(T.m)}</dd></div>
+    <div><dt>이동</dt><dd>${fmtDur(T.sec)}</dd></div>
+    <div><dt>거리</dt><dd>${fmtDist(T.m)}</dd></div>
     <div><dt>교통비</dt><dd>${fmtUSD(round2(T.transport))}</dd></div>
     <div><dt>입장료</dt><dd>${fmtUSD(round2(T.adm))}</dd></div>`;
-  const notes = [];
-  if (T.pending) notes.push(`경로 계산 중 (남은 구간 ${T.pending})`);
-  if (T.unknown) notes.push(`<b>경로 미확인 ${T.unknown}구간</b> 제외`);
-  if (T.estimated) notes.push('우버 가정 단가 추정 포함');
-  if (T.fareMissing) notes.push(`요금 미입력 ${T.fareMissing}구간(대중교통 등)`);
-  if (T.admUnknown.length) notes.push(`입장료 미확인: ${[...new Set(T.admUnknown)].map(esc).join(', ')}`);
-  notes.push(`${state.settings.people}명 기준 총 <b style="color:var(--text)">${fmtUSD(round2(T.transport + T.adm))}</b> (숙박·항공·식비 제외)`);
-  $('#summaryNote').innerHTML = notes.join(' · ');
+  const notes = [`<li class="total">${state.settings.people}명 합계 <b class="num">${fmtUSD(round2(T.transport + T.adm))}</b><span class="muted">숙박, 항공, 식비 제외</span></li>`];
+  if (T.pending) notes.push(`<li>경로 계산 중, 남은 구간 ${T.pending}</li>`);
+  if (T.unknown) notes.push(`<li class="caution-text">경로 미확인 ${T.unknown}구간은 이동 합계에서 빠졌어요</li>`);
+  if (T.estimated) notes.push('<li>우버 요금은 가정 단가로 추정했어요</li>');
+  if (T.fareMissing) notes.push(`<li>요금 미입력 ${T.fareMissing}구간</li>`);
+  if (T.admUnknown.length) notes.push(`<li>입장료 미확인 ${[...new Set(T.admUnknown)].map(esc).join(', ')}</li>`);
+  $('#summaryNote').innerHTML = notes.join('');
 }
 function updateCheckCount() {
   const boxes = document.querySelectorAll('[data-check]'); if (!boxes.length) return;
@@ -817,7 +865,7 @@ async function startMap() {
       state.engine = 'google';
     } catch (e) {
       console.warn(e);
-      toast('Google 지도를 불러오지 못해 무료 지도로 표시합니다');
+      toast('Google 지도를 불러오지 못해 무료 지도로 보여드려요');
     }
   }
   if (!state.view) {
@@ -828,7 +876,7 @@ async function startMap() {
 }
 function onGoogleFailure(msg) {
   if (state.engine !== 'google') return;
-  toast(`${msg}. 무료 지도로 전환합니다`, 4500);
+  toast(`${msg}. 무료 지도로 바꿀게요`, 4500);
   state.view?.clear();
   const el = $('#map'); const fresh = el.cloneNode(false); el.replaceWith(fresh);
   state.view = window.L ? new LeafletView(fresh) : null; state.engine = state.view ? 'osm' : 'none';
@@ -836,7 +884,7 @@ function onGoogleFailure(msg) {
   renderBadge(); renderDay();
 }
 function renderBadge() {
-  $('#engineBadge').textContent = state.engine === 'google' ? 'Google 지도' : state.engine === 'osm' ? (state.settings.apiKey && state.settings.engine === 'auto' ? '무료 지도 (Google 실패)' : '무료 지도 · API 키 없음') : '지도 없음';
+  $('#engineBadge').textContent = state.engine === 'google' ? 'Google 지도' : state.engine === 'osm' ? (state.settings.apiKey && state.settings.engine === 'auto' ? '무료 지도(Google 연결 실패)' : '무료 지도') : '지도 없음';
 }
 
 /* ---------------- 설정 ---------------- */
@@ -856,7 +904,7 @@ function bindSettings() {
     $('#peopleOut').textContent = state.settings.people; saveSettings(); refreshDayNumbers();
   }));
   f.querySelectorAll('input[name="engine"]').forEach((r) => r.addEventListener('change', () => {
-    state.settings.engine = f.engine.value; saveSettings(); toast('지도 설정을 적용하려면 다시 불러옵니다'); setTimeout(() => location.reload(), 700);
+    state.settings.engine = f.engine.value; saveSettings(); toast('지도 설정을 적용하려고 다시 불러와요'); setTimeout(() => location.reload(), 700);
   }));
   ['ub_base', 'ub_mile', 'ub_min', 'ub_floor'].forEach((n) => f[n].addEventListener('change', () => {
     const v = parseFloat(f[n].value); if (!Number.isFinite(v) || v < 0) return;
@@ -865,11 +913,11 @@ function bindSettings() {
   $('#btnShowKey').addEventListener('click', () => { const i = $('#apiKey'); i.type = i.type === 'password' ? 'text' : 'password'; $('#btnShowKey').textContent = i.type === 'password' ? '보기' : '숨기기'; });
   $('#btnSaveKey').addEventListener('click', () => {
     const v = $('#apiKey').value.trim();
-    if (v && !/^[A-Za-z0-9_-]{20,}$/.test(v)) { toast('API 키 형식이 올바르지 않습니다'); return; }
+    if (v && !/^[A-Za-z0-9_-]{20,}$/.test(v)) { toast('API 키 형식이 맞지 않아요'); return; }
     state.settings.apiKey = v; if (v) state.settings.engine = 'auto'; saveSettings(); location.reload();
   });
   $('#btnDelKey').addEventListener('click', () => { state.settings.apiKey = ''; saveSettings(); LS.del(KEY.gplaces); location.reload(); });
-  $('#btnClearFares').addEventListener('click', () => { if (!confirm('입력한 요금을 모두 지울까요?')) return; state.fares = {}; LS.del(KEY.fares); refreshDayNumbers(); toast('입력한 요금을 지웠습니다'); });
+  $('#btnClearFares').addEventListener('click', () => { if (!confirm('입력한 요금을 모두 지울까요?')) return; state.fares = {}; LS.del(KEY.fares); refreshDayNumbers(); toast('입력한 요금을 지웠어요'); });
   $('#btnExport').addEventListener('click', () => {
     const { apiKey, ...settings } = state.settings; // API 키는 파일에 넣지 않는다
     const data = { app: 'trip-planner', v: 1, exportedAt: new Date().toISOString(), settings, fares: state.fares, checks: LS.get(KEY.checks, {}) };
@@ -886,18 +934,18 @@ function bindSettings() {
       if (d.settings) { const { apiKey, ...rest } = d.settings; state.settings = { ...state.settings, ...rest, uber: { ...state.settings.uber, ...(rest.uber || {}) } }; saveSettings(); }
       if (d.fares) { state.fares = { ...state.fares, ...d.fares }; LS.set(KEY.fares, state.fares); }
       if (d.checks) LS.set(KEY.checks, { ...LS.get(KEY.checks, {}), ...d.checks });
-      toast('가져왔습니다. 다시 불러옵니다'); setTimeout(() => location.reload(), 800);
-    } catch { toast('이 앱에서 내보낸 파일이 아닙니다'); }
+      toast('가져왔어요. 다시 불러올게요'); setTimeout(() => location.reload(), 800);
+    } catch { toast('이 앱에서 내보낸 파일이 아니에요'); }
     e.target.value = '';
   });
-  $('#btnClearCache').addEventListener('click', () => { state.osmLive = {}; LS.del(KEY.osm); state.trLive = {}; LS.del(KEY.transit); LS.del(KEY.gplaces); state.gRouteMem.clear(); toast('캐시를 지웠습니다'); });
+  $('#btnClearCache').addEventListener('click', () => { state.osmLive = {}; LS.del(KEY.osm); state.trLive = {}; LS.del(KEY.transit); LS.del(KEY.gplaces); state.gRouteMem.clear(); toast('캐시를 지웠어요'); });
 }
 function refreshDayNumbers() {
   // 인원·단가·요금 변경: 경로는 다시 계산하지 않고 표시만 갱신
   if (state.dayIdx < 0) { updateOverview(); return; }
   const day = state.trip.days[state.dayIdx];
   state.segs.forEach((s) => { const li = $(`[data-seg="${s.i}"]`); if (li && document.activeElement?.dataset?.fare !== s.key) li.outerHTML = segHTML(s); });
-  document.querySelectorAll('.stop').forEach((li, idx) => { const meta = li.querySelector('.meta'); const pl = placeOf(day.stops[idx].place); meta.innerHTML = `${feeText(pl)}<a href="${mapsSearchURL(pl)}" target="_blank" rel="noopener">Google 지도</a>`; });
+  document.querySelectorAll('.stop').forEach((li, idx) => { const meta = li.querySelector('.meta'); const pl = placeOf(day.stops[idx].place); meta.innerHTML = stopMetaHTML(pl); });
   updateSummary();
 }
 
@@ -910,7 +958,8 @@ function bindUI() {
   $('#day').addEventListener('click', (e) => {
     const row = e.target.closest('.ov tr[data-idx]'); if (row) { selectDay(+row.dataset.idx); return; }
     if (e.target.closest('a, input, label')) return;
-    const st = e.target.closest('.stop'); if (st) { state.view?.focusMarker(st.dataset.place); return; }
+    const sgs = e.target.closest('[data-seg-strip]'); if (sgs) { focusSeg(+sgs.dataset.segStrip); return; }
+    const st = e.target.closest('.stop, .st'); if (st) { state.view?.focusMarker(st.dataset.place); return; }
     const sc = e.target.closest('[data-seg-card]'); if (sc) focusSeg(+sc.dataset.segCard);
   });
   $('#day').addEventListener('keydown', (e) => { const row = e.target.closest('.ov tr[data-idx]'); if (row && e.key === 'Enter') selectDay(+row.dataset.idx); });
@@ -925,11 +974,11 @@ function bindUI() {
     inp.blur(); refreshDayNumbers();
   });
   $('#btnLocate').addEventListener('click', () => {
-    if (!navigator.geolocation) { toast('이 브라우저는 위치를 지원하지 않습니다'); return; }
-    toast('현재 위치를 찾는 중…', 2000);
+    if (!navigator.geolocation) { toast('이 브라우저는 위치를 지원하지 않아요'); return; }
+    toast('현재 위치를 찾는 중', 2000);
     navigator.geolocation.getCurrentPosition(
       (pos) => state.view?.showMe(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy || 30),
-      (err) => toast(err.code === 1 ? '위치 권한이 거부되었습니다' : '현재 위치를 찾지 못했습니다'),
+      (err) => toast(err.code === 1 ? '위치 권한이 거부됐어요' : '현재 위치를 찾지 못했어요'),
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 },
     );
   });

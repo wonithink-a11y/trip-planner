@@ -3,10 +3,11 @@
 // - 일정·좌표 데이터(trip.json, data/*): 네트워크 우선, 실패하면 캐시
 // - OSM 지도 타일: 본 타일만 저장(최대 TILE_MAX장). 대량 미리받기는 하지 않는다(OSM 타일 정책)
 // - Google·경로 API 응답은 서비스 워커에 저장하지 않는다(경로는 앱이 약관 범위에서 따로 관리)
-const VERSION = 'v4';
+const VERSION = 'v5';
 const APP_CACHE = `tp-app-${VERSION}`;
 const DATA_CACHE = 'tp-data';
 const TILE_CACHE = 'tp-tiles';
+const FONT_CACHE = 'tp-fonts';
 const TILE_MAX = 600;
 const APP_FILES = [
   './', 'index.html', 'app.css', 'app.js', 'manifest.webmanifest',
@@ -50,6 +51,19 @@ self.addEventListener('fetch', (e) => {
       const net = fetch(req).then((r) => { if (r.ok) { c.put(req, r.clone()).then(trimTiles); } return r; });
       if (hit) { e.waitUntil(net.catch(() => {})); return hit; }
       return net;
+    })());
+    return;
+  }
+
+  // 웹 글꼴(Google Fonts): 한 번 받은 것은 오프라인에서도 쓰도록 저장
+  if (url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com') {
+    e.respondWith((async () => {
+      const c = await caches.open(FONT_CACHE);
+      const hit = await c.match(req);
+      if (hit) return hit;
+      const r = await fetch(req);
+      if (r.ok || r.type === 'opaque') c.put(req, r.clone());
+      return r;
     })());
     return;
   }
