@@ -10,7 +10,7 @@ const LS = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* 저장 불가 환경 */ } },
   del(k) { try { localStorage.removeItem(k); } catch { /* noop */ } },
 };
-const KEY = { transit: 'tp.transitRoutes.v1', settings: 'tp.settings.v1', fares: 'tp.fares.v1', osm: 'tp.osmRoutes.v1', gplaces: 'tp.gPlaces.v1', day: 'tp.day.v1', mapBig: 'tp.mapBig.v1' };
+const KEY = { checks: 'tp.checks.v1', transit: 'tp.transitRoutes.v1', settings: 'tp.settings.v1', fares: 'tp.fares.v1', osm: 'tp.osmRoutes.v1', gplaces: 'tp.gPlaces.v1', day: 'tp.day.v1', mapBig: 'tp.mapBig.v1' };
 const DEFAULT_SETTINGS = { people: 3, engine: 'auto', apiKey: '', uber: { base: 3, mile: 2, min: 0.4, floor: 10 } };
 const GPLACE_COORD_TTL = 30 * 864e5; // Google 좌표는 30일까지만 보관 (Place ID는 무기한 허용)
 
@@ -338,7 +338,7 @@ async function safeTransitous(day, seg) {
 
 /* ---------------- 지도 뷰 ---------------- */
 const BED = '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M3 6h2v7h6V8h7a3 3 0 0 1 3 3v7h-2v-2H5v2H3V6Zm5 6a2 2 0 1 1 0-4 2 2 0 0 1 0 4Z"/></svg>';
-function markerHTML(m) { return `<div class="marker${m.hotel ? ' hotel' : ''}${m.label.length > 2 ? ' wide' : ''}">${m.hotel ? BED : esc(m.label)}</div>`; }
+function markerHTML(m) { return `<div class="marker${m.hotel ? ' hotel' : ''}${m.label.length > 2 ? ' wide' : ''}${m.small ? ' sm' : ''}">${m.hotel ? BED : esc(m.label)}</div>`; }
 function segStyle(seg) {
   if (seg.status === 'unknown') return { color: seg.mode.color, weight: 3, opacity: 0.55, dash: 'long' };
   return { color: seg.mode.color, weight: 5, opacity: 0.92, dash: seg.mode.dashed ? 'dot' : null };
@@ -366,7 +366,7 @@ class LeafletView {
   }
   clear() { this.lines.clearLayers(); this.pins.clearLayers(); this.segLayers.clear(); this.markerById.clear(); }
   addMarker(m) {
-    const icon = L.divIcon({ className: 'pin-icon', html: markerHTML(m), iconSize: null, iconAnchor: [13, 13] });
+    const icon = L.divIcon({ className: 'pin-icon', html: markerHTML(m), iconSize: null, iconAnchor: m.small ? [10, 10] : [13, 13] });
     const mk = L.marker([m.lat, m.lng], { icon, zIndexOffset: m.hotel ? 0 : 100, title: m.title }).addTo(this.pins);
     mk.bindPopup(m.popup, { closeButton: false, offset: [0, -8] });
     this.markerById.set(m.id, mk);
@@ -439,7 +439,7 @@ class GoogleView {
 /* ---------------- 렌더링 ---------------- */
 function renderTabs() {
   const tabs = $('#tabs');
-  tabs.innerHTML = state.trip.days.map((d, idx) => {
+  tabs.innerHTML = `<button class="tab tab-all" role="tab" id="tabAll" aria-selected="${state.dayIdx === -1}" aria-controls="day" data-idx="-1"><b>전체</b><span>요약</span></button>` + state.trip.days.map((d, idx) => {
     const p = dateParts(d.date);
     return `<button class="tab" role="tab" id="tab${idx}" aria-selected="${idx === state.dayIdx}" aria-controls="day" data-idx="${idx}"><b>${d.day}일차</b><span>${p.m}/${p.d} ${p.wd}</span></button>`;
   }).join('');
@@ -547,9 +547,7 @@ function updateSeg(seg) {
   updateSummary();
 }
 
-function updateSummary() {
-  const day = state.trip.days[state.dayIdx];
-  const segs = state.segs;
+function dayStats(day, segs) {
   let sec = 0, m = 0, transport = 0, estimated = false, fareMissing = 0;
   const unknown = segs.filter((s) => s.status === 'unknown').length;
   const pending = segs.filter((s) => s.status === 'pending').length;
@@ -566,6 +564,13 @@ function updateSummary() {
     if (!('feeUSD' in pl)) continue;
     if (pl.feeUSD == null) admUnknown.push(pl.name); else adm += pl.feeUSD * state.settings.people;
   }
+  return { sec, m, transport: round2(transport), adm: round2(adm), estimated, fareMissing, admUnknown, unknown, pending, n: segs.length };
+}
+function updateSummary() {
+  if (state.dayIdx < 0) return;
+  const day = state.trip.days[state.dayIdx];
+  const segs = state.segs;
+  const { sec, m, transport, adm, estimated, fareMissing, admUnknown, unknown, pending } = dayStats(day, segs);
   $('#summary').innerHTML = `
     <div><dt>이동 시간</dt><dd>${pending === segs.length ? '…' : fmtDurShort(sec)}</dd></div>
     <div><dt>이동 거리</dt><dd>${pending === segs.length ? '…' : fmtDist(m)}</dd></div>
@@ -603,28 +608,35 @@ function drawDayOnMap(day, labels) {
   v.fit(pts);
 }
 
-async function resolveRoutes(day) {
-  const token = ++state.token;
-  const onSeg = (seg, r) => {
-    if (token !== state.token) return;
-    if (!r || r.unknown) {
-      const a = coordOf(seg.from), b = coordOf(seg.to);
-      Object.assign(seg, { status: 'unknown', path: a && b ? [[a.lat, a.lng], [b.lat, b.lng]] : null, meters: null, seconds: null,
-        unknownWhy: r?.unknown === 'range' ? '조회 가능 기간(100일 이내) 밖' : '경로 조회 실패' });
-    } else Object.assign(seg, { status: 'ok', ...r });
-    updateSeg(seg);
-  };
+function applyRoute(seg, r) {
+  if (!r || r.unknown) {
+    const a = coordOf(seg.from), b = coordOf(seg.to);
+    Object.assign(seg, { status: 'unknown', path: a && b ? [[a.lat, a.lng], [b.lat, b.lng]] : null, pieces: null, meters: null, seconds: null,
+      unknownWhy: r?.unknown === 'range' ? '조회 가능 기간(100일 이내) 밖' : '경로 조회 실패' });
+  } else Object.assign(seg, { status: 'ok', ...r });
+}
+/** 하루치 구간 경로를 계산한다. onSeg는 구간 하나가 끝날 때마다 호출된다. */
+async function routeDay(day, segs, onSeg, isCurrent = () => true) {
   try {
     if (state.engine === 'google') {
       await gResolvePlaces([...new Set(day.stops.map((s) => s.place))]);
-      if (token !== state.token) return;
-      drawDayOnMap(day, stopLabels(day));
-      await routeDayGoogle(day, state.segs, onSeg);
-    } else await routeDayOSM(day, state.segs, onSeg);
+      if (!isCurrent()) return;
+      await routeDayGoogle(day, segs, onSeg);
+    } else await routeDayOSM(day, segs, onSeg);
   } catch (e) {
     console.error(e);
-    state.segs.filter((s) => s.status === 'pending').forEach((s) => onSeg(s, { unknown: 'fail' }));
+    segs.filter((s) => s.status === 'pending').forEach((s) => onSeg(s, { unknown: 'fail' }));
   }
+}
+async function resolveRoutes(day) {
+  const token = ++state.token;
+  const isCurrent = () => token === state.token;
+  let redrawn = state.engine !== 'google';
+  await routeDay(day, state.segs, (seg, r) => {
+    if (!isCurrent()) return;
+    if (!redrawn) { redrawn = true; drawDayOnMap(day, stopLabels(day)); } // Google 좌표로 마커 다시 그림
+    applyRoute(seg, r); updateSeg(seg);
+  }, isCurrent);
 }
 
 function focusSeg(i, fitMap = true) {
@@ -638,13 +650,103 @@ function focusSeg(i, fitMap = true) {
 }
 
 function selectDay(idx) {
-  state.dayIdx = Math.max(0, Math.min(state.trip.days.length - 1, idx));
+  state.dayIdx = Math.max(-1, Math.min(state.trip.days.length - 1, idx));
   LS.set(KEY.day, state.dayIdx);
-  history.replaceState(null, '', `#d${state.trip.days[state.dayIdx].day}`);
+  history.replaceState(null, '', state.dayIdx < 0 ? '#all' : `#d${state.trip.days[state.dayIdx].day}`);
   document.querySelectorAll('.tab').forEach((t) => t.setAttribute('aria-selected', String(+t.dataset.idx === state.dayIdx)));
-  $('#day').setAttribute('aria-labelledby', `tab${state.dayIdx}`);
+  $('#day').setAttribute('aria-labelledby', state.dayIdx < 0 ? 'tabAll' : `tab${state.dayIdx}`);
   $('#day').scrollTop = 0;
-  renderDay();
+  if (state.dayIdx < 0) renderOverview(); else renderDay();
+}
+
+/* ---------------- 전체 요약 ---------------- */
+function renderOverview() {
+  const token = ++state.token;
+  state.segs = [];
+  const days = state.trip.days;
+  const first = dateParts(days[0].date), last = dateParts(days[days.length - 1].date);
+  const checklist = state.trip.checklist || [];
+  const checks = LS.get(KEY.checks, {});
+  $('#day').innerHTML = `
+    <div class="day-head">
+      <h2>전체 일정</h2>
+      <div class="date">${first.y}년 ${first.m}월 ${first.d}일 (${first.wd}) ~ ${last.m}월 ${last.d}일 (${last.wd}) · ${days.length}일 · ${state.settings.people}명</div>
+    </div>
+    <dl class="summary" id="summary"></dl>
+    <p class="summary-note" id="summaryNote">경로 계산 중…</p>
+    <table class="ov">
+      <thead><tr><th>일차</th><th>이동</th><th>교통비</th><th>입장료</th></tr></thead>
+      <tbody>${days.map((d, k) => { const p = dateParts(d.date); return `<tr data-idx="${k}" tabindex="0"><td><b>${d.day}일차</b> <span>${p.m}/${p.d} ${p.wd}</span><div class="ov-title">${esc(d.title || '')}</div></td><td data-c="time">…</td><td data-c="fare">…</td><td data-c="adm">…</td></tr>`; }).join('')}</tbody>
+    </table>
+    ${checklist.length ? `<section class="checklist"><h3>출발 전 확인할 것 <small id="checkCount"></small></h3>
+      <ul>${checklist.map((t, k) => { const id = `c${k}:${t.slice(0, 24)}`; return `<li><label><input type="checkbox" data-check="${esc(id)}" ${checks[id] ? 'checked' : ''}><span>${esc(t)}</span></label></li>`; }).join('')}</ul>
+      <p class="hint">체크 상태는 이 브라우저에만 저장됩니다.</p></section>` : ''}
+    <div class="foot">
+      <p>전체 탭을 한 번 열면 8일치 경로가 이 기기에 저장되어, 현지에서 데이터가 약해도 일차별 경로를 볼 수 있습니다(지도 타일은 본 곳만 저장).</p>
+      <p>소스·문의: <a href="https://github.com/wonithink-a11y/trip-planner" target="_blank" rel="noopener">github.com/wonithink-a11y/trip-planner</a></p>
+    </div>`;
+  updateCheckCount();
+  // 지도: 모든 날의 장소(번호 = 일차)와 동선
+  const v = state.view;
+  v?.clear();
+  const groups = new Map();
+  days.forEach((d) => d.stops.forEach((st) => {
+    const c = coordOf(st.place); if (!c) return;
+    const pl = placeOf(st.place);
+    const g = groups.get(st.place) || { id: st.place, lat: c.lat, lng: c.lng, hotel: pl.type === 'hotel', days: new Set(), title: pl.name, small: true };
+    g.days.add(d.day); groups.set(st.place, g);
+  }));
+  const pts = [];
+  groups.forEach((g) => {
+    g.label = g.hotel ? 'H' : [...g.days].join('·');
+    g.popup = `<b>${esc(g.title)}</b><br>${[...g.days].map((n) => `${n}일차`).join(', ')}`;
+    v?.addMarker(g); pts.push([g.lat, g.lng]);
+  });
+  state.dayPoints = pts; v?.fit(pts);
+
+  const all = days.map((d, k) => ({ d, segs: buildSegs(d).map((sg) => ({ ...sg, i: (k + 1) * 1000 + sg.i })) }));
+  state.overview = all;
+  const isCurrent = () => token === state.token;
+  updateOverview();
+  (async () => {
+    for (const { d, segs } of all) {
+      if (!isCurrent()) return;
+      await routeDay(d, segs, (seg, r) => { if (!isCurrent()) return; applyRoute(seg, r); v?.setSeg(seg); }, isCurrent);
+      if (isCurrent()) updateOverview();
+    }
+  })();
+}
+function updateOverview() {
+  if (state.dayIdx >= 0 || !state.overview) return;
+  let T = { sec: 0, m: 0, transport: 0, adm: 0, unknown: 0, pending: 0, estimated: false, admUnknown: [] };
+  state.overview.forEach(({ d, segs }, k) => {
+    const st = dayStats(d, segs);
+    const row = $(`.ov tr[data-idx="${k}"]`); if (!row) return;
+    const done = st.pending === 0;
+    row.querySelector('[data-c="time"]').innerHTML = done ? `${fmtDurShort(st.sec)}<span>${fmtDist(st.m)}${st.unknown ? ` · 미확인 ${st.unknown}` : ''}</span>` : '…';
+    row.querySelector('[data-c="fare"]').innerHTML = done ? `${fmtUSD(st.transport)}${st.fareMissing ? `<span>미입력 ${st.fareMissing}</span>` : ''}` : '…';
+    row.querySelector('[data-c="adm"]').innerHTML = `${fmtUSD(st.adm)}${st.admUnknown.length ? '<span>+미확인</span>' : ''}`;
+    T.sec += st.sec; T.m += st.m; T.transport += st.transport; T.adm += st.adm; T.unknown += st.unknown; T.pending += st.pending;
+    T.estimated ||= st.estimated; T.fareMissing = (T.fareMissing || 0) + st.fareMissing; T.admUnknown.push(...st.admUnknown);
+  });
+  $('#summary').innerHTML = `
+    <div><dt>총 이동 시간</dt><dd>${fmtDurShort(T.sec)}</dd></div>
+    <div><dt>총 거리</dt><dd>${fmtDist(T.m)}</dd></div>
+    <div><dt>교통비</dt><dd>${fmtUSD(round2(T.transport))}</dd></div>
+    <div><dt>입장료</dt><dd>${fmtUSD(round2(T.adm))}</dd></div>`;
+  const notes = [];
+  if (T.pending) notes.push(`경로 계산 중 (남은 구간 ${T.pending})`);
+  if (T.unknown) notes.push(`<b>경로 미확인 ${T.unknown}구간</b> 제외`);
+  if (T.estimated) notes.push('우버 가정 단가 추정 포함');
+  if (T.fareMissing) notes.push(`요금 미입력 ${T.fareMissing}구간(대중교통 등)`);
+  if (T.admUnknown.length) notes.push(`입장료 미확인: ${[...new Set(T.admUnknown)].map(esc).join(', ')}`);
+  notes.push(`${state.settings.people}명 기준 총 <b style="color:var(--text)">${fmtUSD(round2(T.transport + T.adm))}</b> (숙박·항공·식비 제외)`);
+  $('#summaryNote').innerHTML = notes.join(' · ');
+}
+function updateCheckCount() {
+  const boxes = document.querySelectorAll('[data-check]'); if (!boxes.length) return;
+  const n = [...boxes].filter((b) => b.checked).length;
+  $('#checkCount').textContent = `${n}/${boxes.length}`;
 }
 
 /* ---------------- 지도 엔진 전환 ---------------- */
@@ -716,6 +818,7 @@ function bindSettings() {
 }
 function refreshDayNumbers() {
   // 인원·단가·요금 변경: 경로는 다시 계산하지 않고 표시만 갱신
+  if (state.dayIdx < 0) { updateOverview(); return; }
   const day = state.trip.days[state.dayIdx];
   state.segs.forEach((s) => { const li = $(`[data-seg="${s.i}"]`); if (li && document.activeElement?.dataset?.fare !== s.key) li.outerHTML = segHTML(s); });
   document.querySelectorAll('.stop').forEach((li, idx) => { const meta = li.querySelector('.meta'); const pl = placeOf(day.stops[idx].place); meta.innerHTML = `${feeText(pl)}<a href="${mapsSearchURL(pl)}" target="_blank" rel="noopener">Google 지도</a>`; });
@@ -726,14 +829,18 @@ function refreshDayNumbers() {
 function bindUI() {
   $('#tabs').addEventListener('click', (e) => { const b = e.target.closest('.tab'); if (b) selectDay(+b.dataset.idx); });
   $('#tabs').addEventListener('keydown', (e) => {
-    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); selectDay(state.dayIdx + (e.key === 'ArrowRight' ? 1 : -1)); $(`#tab${state.dayIdx}`).focus(); }
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); selectDay(state.dayIdx + (e.key === 'ArrowRight' ? 1 : -1)); $(state.dayIdx < 0 ? '#tabAll' : `#tab${state.dayIdx}`).focus(); }
   });
   $('#day').addEventListener('click', (e) => {
+    const row = e.target.closest('.ov tr[data-idx]'); if (row) { selectDay(+row.dataset.idx); return; }
     if (e.target.closest('a, input, label')) return;
     const st = e.target.closest('.stop'); if (st) { state.view?.focusMarker(st.dataset.place); return; }
     const sc = e.target.closest('[data-seg-card]'); if (sc) focusSeg(+sc.dataset.segCard);
   });
+  $('#day').addEventListener('keydown', (e) => { const row = e.target.closest('.ov tr[data-idx]'); if (row && e.key === 'Enter') selectDay(+row.dataset.idx); });
   $('#day').addEventListener('change', (e) => {
+    const cb = e.target.closest('[data-check]');
+    if (cb) { const c = LS.get(KEY.checks, {}); if (cb.checked) c[cb.dataset.check] = 1; else delete c[cb.dataset.check]; LS.set(KEY.checks, c); updateCheckCount(); return; }
     const inp = e.target.closest('[data-fare]'); if (!inp) return;
     const raw = inp.value.trim().replace(/[$,\s]/g, '');
     if (raw === '') delete state.fares[inp.dataset.fare];
@@ -749,6 +856,7 @@ function bindUI() {
   window.addEventListener('hashchange', () => { const d = dayFromHash(); if (d != null && d !== state.dayIdx) selectDay(d); });
 }
 function dayFromHash() {
+  if (location.hash === '#all') return -1;
   const m = location.hash.match(/^#d(\d+)$/); if (!m) return null;
   const idx = state.trip.days.findIndex((d) => d.day === +m[1]); return idx >= 0 ? idx : null;
 }
@@ -769,7 +877,7 @@ async function main() {
   document.title = state.trip.title || '여행 동선';
   $('#tripTitle').textContent = state.trip.title || '여행 동선';
   if (LS.get(KEY.mapBig, false)) $('#app').classList.add('map-big');
-  state.dayIdx = dayFromHash() ?? Math.min(LS.get(KEY.day, 0), state.trip.days.length - 1);
+  state.dayIdx = dayFromHash() ?? Math.max(-1, Math.min(LS.get(KEY.day, 0), state.trip.days.length - 1));
   renderTabs(); renderLegend(); bindUI(); bindSettings();
   await startMap();
   selectDay(state.dayIdx);

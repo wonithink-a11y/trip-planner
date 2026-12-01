@@ -39,6 +39,20 @@
     "sausalito": { "name": "소살리토 페리 선착장", "query": "Sausalito Ferry Terminal" },
     "powellBart": { "name": "Powell St BART역", "query": "Powell Street BART Station, San Francisco" }
   },
+  "checklist": [
+    "항공권 예약",
+    "호텔 2곳 예약(3명 객실, 2월 요금)",
+    "인텔 박물관 2/15(공휴일) 운영 여부 확인(408-765-5050). 휴관이면 3일차에서 제외",
+    "후버타워 전망대 재개 여부(2027-01-25까지 폐쇄 안내)",
+    "스탠퍼드 메모리얼 처치 일요일 관람 시간",
+    "애플파크 방문센터 운영시간",
+    "익스플로라토리움 2/18 주간 운영시간·요금",
+    "SFMOMA 2/18(목) 12시 개관 확인",
+    "Caltrain 공휴일(2/15) 시간표",
+    "소살리토 페리 시간표",
+    "요금·운영시간 출발 전 재확인 (2026년 조회값)",
+    "우천 대비(2월 SFO 최고 16℃ / 최저 9℃)"
+  ],
   "days": [
     { "day": 1, "date": "2027-02-13", "title": "도착·산호세", "stops": [
       { "place": "sfo", "time": null, "mode": null },

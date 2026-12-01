@@ -104,6 +104,9 @@ a { color: var(--accent); }
 .marker { width: 26px; height: 26px; border-radius: 50%; background: var(--pin); color: #fff; display: grid; place-items: center; font-size: 12.5px; font-weight: 700; box-shadow: 0 0 0 2px #fff, 0 1px 4px rgba(0,0,0,.35); font-family: var(--font); line-height: 1; }
 .marker.hotel { background: var(--hotel); border-radius: 8px; }
 .marker.wide { width: auto; padding: 0 7px; border-radius: 13px; }
+.marker.sm { width: 20px; height: 20px; font-size: 10.5px; }
+.marker.sm.wide { width: auto; padding: 0 5px; border-radius: 10px; }
+.marker.sm.hotel svg { width: 12px; height: 12px; }
 
 .seg { display: grid; grid-template-columns: 30px 1fr; gap: 10px; padding: 2px 0; }
 .seg .rail { justify-self: center; width: 0; border-left: 4px solid; min-height: 100%; border-radius: 2px; }
@@ -164,3 +167,23 @@ input[type="password"], input[type="text"], input[type="number"] { padding: 9px 
 .pin-icon { background: none; border: 0; }
 .leaflet-control-attribution { font-size: 10px; }
 .leaflet-popup-content { margin: 10px 12px; font-size: 13px; }
+
+/* ---------- 전체 요약 ---------- */
+.tab-all b { font-size: 13px; }
+.ov { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.ov th { text-align: right; font-weight: 500; color: var(--text-3); font-size: 11px; padding: 6px 4px; border-bottom: 1px solid var(--line); }
+.ov th:first-child { text-align: left; }
+.ov td { text-align: right; padding: 8px 4px; border-bottom: 1px solid var(--line); vertical-align: top; white-space: nowrap; }
+.ov td:first-child { text-align: left; white-space: normal; }
+.ov td span { display: block; font-size: 11px; color: var(--text-3); }
+.ov td:first-child span { display: inline; margin-left: 4px; }
+.ov .ov-title { font-size: 12px; color: var(--text-2); margin-top: 1px; }
+.ov tr[data-idx] { cursor: pointer; }
+.ov tr[data-idx]:hover td, .ov tr[data-idx]:focus td { background: var(--bg-soft); }
+.checklist { margin-top: 20px; }
+.checklist h3 { font-size: 15px; margin: 0 0 6px; }
+.checklist h3 small { font-weight: 500; color: var(--text-3); margin-left: 4px; }
+.checklist ul { list-style: none; margin: 0; padding: 0; }
+.checklist li label { display: flex; gap: 10px; align-items: flex-start; padding: 7px 0; font-size: 14px; border-bottom: 1px solid var(--line); }
+.checklist input { width: 18px; height: 18px; margin: 1px 0 0; flex: none; accent-color: var(--accent); }
+.checklist input:checked + span { color: var(--text-3); text-decoration: line-through; }
