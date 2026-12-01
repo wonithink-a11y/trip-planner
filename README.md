@@ -121,6 +121,7 @@ python3 -m http.server 8000   # http://localhost:8000
 - 우버 추정 요금은 설정의 **가정 단가**로 계산한 참고값입니다. 실제 견적을 입력하면 그 값을 씁니다.
 
 ## 데이터 출처·라이선스
+- 이 앱의 코드: [MIT License](LICENSE). 단, `vendor/leaflet`(BSD-2)과 아래 데이터는 각자의 라이선스를 따릅니다.
 - 지도·좌표·경로 데이터 © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL)
 - 경로 서버 [FOSSGIS routing.openstreetmap.de](https://routing.openstreetmap.de/about.html) (OSRM)
 - 대중교통 [Transitous](https://transitous.org/sources/) (비상업·오픈소스 프로젝트에 허용, 하루 720회 이하 권장)
