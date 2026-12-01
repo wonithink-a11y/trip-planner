@@ -1,0 +1,8 @@
+# trip-planner 작업 지침
+
+- 정적 앱(HTML/CSS/JS, 빌드 없음). GitHub Pages가 `main` 루트를 배포한다.
+- 일정 데이터는 `trip.json`이 원본. 무료 지도용 좌표는 `data/places-geo.json`, 미리 계산한 경로는 `data/routes-osm.json`(`node tools/build-osm-routes.mjs`).
+- API 키·예약번호·이름·여권정보는 절대 커밋하지 않는다(공개 저장소).
+- Google 경로 결과는 브라우저에 저장하지 않는다(메모리만). Place ID는 저장 가능, 좌표는 30일.
+- 확인되지 않은 요금·운영시간은 단정하지 않고 `null`(미확인)로 둔다.
+- 로드맵은 `ROADMAP.md`.

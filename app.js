@@ -1,0 +1,675 @@
+// 여행 동선 앱 — 정적 단일 모듈. 일정은 trip.json, 좌표는 data/places-geo.json.
+// 지도 엔진: 무료(Leaflet + OSM + OSRM) 기본, Google Maps API 키가 있으면 Google(Maps JS + Places + Routes).
+
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+/* ---------------- 저장소(localStorage) ---------------- */
+const LS = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* 저장 불가 환경 */ } },
+  del(k) { try { localStorage.removeItem(k); } catch { /* noop */ } },
+};
+const KEY = { settings: 'tp.settings.v1', fares: 'tp.fares.v1', osm: 'tp.osmRoutes.v1', gplaces: 'tp.gPlaces.v1', day: 'tp.day.v1', mapBig: 'tp.mapBig.v1' };
+const DEFAULT_SETTINGS = { people: 3, engine: 'auto', apiKey: '', uber: { base: 3, mile: 2, min: 0.4, floor: 10 } };
+const GPLACE_COORD_TTL = 30 * 864e5; // Google 좌표는 30일까지만 보관 (Place ID는 무기한 허용)
+
+const state = {
+  trip: null, geo: {}, osmPre: {}, osmLive: LS.get(KEY.osm, {}),
+  settings: { ...DEFAULT_SETTINGS, ...LS.get(KEY.settings, {}), uber: { ...DEFAULT_SETTINGS.uber, ...(LS.get(KEY.settings, {}).uber || {}) } },
+  fares: LS.get(KEY.fares, {}),
+  dayIdx: 0, engine: 'osm', view: null, segs: [], token: 0,
+  gRouteMem: new Map(), gPlaceCoords: {},
+};
+const saveSettings = () => LS.set(KEY.settings, state.settings);
+
+/* ---------------- 유틸 ---------------- */
+const WD = ['일', '월', '화', '수', '목', '금', '토'];
+function dateParts(iso) { const [y, m, d] = iso.split('-').map(Number); return { y, m, d, wd: WD[new Date(Date.UTC(y, m - 1, d)).getUTCDay()] }; }
+function fmtDur(sec) {
+  if (sec == null) return '—';
+  const m = Math.round(sec / 60);
+  if (m < 60) return `${m}분`;
+  return `${Math.floor(m / 60)}시간${m % 60 ? ` ${m % 60}분` : ''}`;
+}
+function fmtDurShort(sec) { if (sec == null) return '—'; const m = Math.round(sec / 60); return m < 60 ? `${m}분` : `${Math.floor(m / 60)}시간${m % 60 ? `${m % 60}분` : ''}`; }
+function fmtDist(m) { if (m == null) return '—'; return m < 1000 ? `${Math.round(m / 10) * 10}m` : `${(m / 1000).toFixed(m < 10000 ? 1 : 0)}km`; }
+const fmtUSD = (n) => (n == null ? '—' : `$${n % 1 ? n.toFixed(2) : n}`);
+const round2 = (n) => Math.round(n * 100) / 100;
+const r5 = (n) => Math.round(n * 1e5) / 1e5;
+
+function tzOffsetMin(dt, tz) {
+  const p = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(dt);
+  const g = (t) => +p.find((x) => x.type === t).value;
+  return (Date.UTC(g('year'), g('month') - 1, g('day'), g('hour'), g('minute'), g('second')) - dt.getTime()) / 60000;
+}
+function zonedDate(date, time, tz) {
+  const [y, m, d] = date.split('-').map(Number);
+  const [hh, mm] = time.split(':').map(Number);
+  const guess = Date.UTC(y, m - 1, d, hh, mm);
+  return new Date(guess - tzOffsetMin(new Date(guess), tz) * 60000);
+}
+function decodePolyline(str, precision = 5) {
+  let idx = 0, lat = 0, lng = 0; const out = []; const f = 10 ** precision;
+  while (idx < str.length) {
+    for (const which of [0, 1]) {
+      let shift = 0, result = 0, b;
+      do { b = str.charCodeAt(idx++) - 63; result |= (b & 0x1f) << shift; shift += 5; } while (b >= 0x20);
+      const delta = result & 1 ? ~(result >> 1) : result >> 1;
+      if (which === 0) lat += delta; else lng += delta;
+    }
+    out.push([lat / f, lng / f]);
+  }
+  return out;
+}
+let toastTimer;
+function toast(msg, ms = 3200) {
+  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), ms);
+}
+
+/* ---------------- 구간 모델 ---------------- */
+function placeOf(id) { return state.trip.places[id] || { name: id, query: id }; }
+function coordOf(id) { return state.gPlaceCoords[id] || state.geo[id] || null; }
+function fareKind(modeKey) { return modeKey === 'transit' ? 'perPerson' : (modeKey === 'uber' || modeKey === 'rental') ? 'total' : null; }
+
+function buildSegs(day) {
+  const segs = [];
+  for (let i = 1; i < day.stops.length; i++) {
+    const a = day.stops[i - 1], b = day.stops[i];
+    const mode = state.trip.modes[b.mode] || { label: b.mode || '이동', color: '#888', dashed: false, routeMode: 'DRIVE' };
+    segs.push({
+      i, from: a.place, to: b.place, modeKey: b.mode, mode,
+      key: `${day.date}:${i}:${a.place}>${b.place}`,
+      status: 'pending', source: null, meters: null, seconds: null, path: null, lines: null, gFarePP: null,
+      depTime: depTimeFor(day, i - 1),
+    });
+  }
+  return segs;
+}
+function depTimeFor(day, stopIdx) {
+  for (let k = stopIdx; k >= 0; k--) if (day.stops[k].time) return day.stops[k].time;
+  return '09:00';
+}
+function uberEstimate(seg) {
+  if (seg.meters == null || seg.seconds == null) return null;
+  const u = state.settings.uber;
+  const v = u.base + (seg.meters / 1609.34) * u.mile + (seg.seconds / 60) * u.min;
+  return Math.max(u.floor, Math.round(v));
+}
+/** 구간 요금: { total, src: 'input'|'estimate'|'google'|null, perPerson } */
+function segFare(seg) {
+  const kind = fareKind(seg.modeKey);
+  if (!kind) return { total: 0, src: null };
+  const people = state.settings.people;
+  const input = state.fares[seg.key];
+  if (input != null && input !== '') return { total: kind === 'perPerson' ? round2(input * people) : +input, src: 'input', perPerson: kind === 'perPerson' ? +input : null };
+  if (seg.modeKey === 'uber') { const e = uberEstimate(seg); return { total: e, src: e == null ? null : 'estimate' }; }
+  if (kind === 'perPerson' && seg.gFarePP != null) return { total: round2(seg.gFarePP * people), src: 'google', perPerson: seg.gFarePP };
+  return { total: null, src: null };
+}
+
+/* ---------------- 경로: 무료(OSRM) ---------------- */
+const OSM_PROFILE = { DRIVE: 'car', WALK: 'foot' };
+const osmKey = (profile, a, b) => `${profile}:${r5(a.lat)},${r5(a.lng)};${r5(b.lat)},${r5(b.lng)}`;
+
+async function routeOSM(seg) {
+  const profile = OSM_PROFILE[seg.mode.routeMode];
+  const a = coordOf(seg.from), b = coordOf(seg.to);
+  if (!profile || !a || !b) return null;
+  const key = osmKey(profile, a, b);
+  // 미리 계산한 경로(data/routes-osm.json) → 브라우저에 저장한 경로 → 실시간 조회 순
+  let r = state.osmPre[key] || state.osmLive[key];
+  if (!r) {
+    const url = `https://routing.openstreetmap.de/routed-${profile}/route/v1/driving/${a.lng},${a.lat};${b.lng},${b.lat}?overview=full&geometries=polyline`;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`OSRM ${res.status}`);
+    const j = await res.json();
+    if (j.code !== 'Ok' || !j.routes?.length) throw new Error(`OSRM ${j.code}`);
+    r = { m: Math.round(j.routes[0].distance), s: Math.round(j.routes[0].duration), p: j.routes[0].geometry };
+    state.osmLive[key] = r; LS.set(KEY.osm, state.osmLive);
+  }
+  return { meters: r.m, seconds: r.s, path: decodePolyline(r.p), source: 'osm' };
+}
+
+/* ---------------- 경로: Google ---------------- */
+function loadGoogle(key) {
+  if (window.google?.maps?.importLibrary) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    window.gm_authFailure = () => { state.gAuthFailed = true; onGoogleFailure('API 키 인증에 실패했습니다'); };
+    /* eslint-disable */
+    (g=>{var h,a,k,p="The Google Maps JavaScript API",c="google",l="importLibrary",q="__ib__",m=document,b=window;b=b[c]||(b[c]={});var d=b.maps||(b.maps={}),r=new Set,e=new URLSearchParams,u=()=>h||(h=new Promise(async(f,n)=>{await (a=m.createElement("script"));e.set("libraries",[...r]+"");for(k in g)e.set(k.replace(/[A-Z]/g,t=>"_"+t[0].toLowerCase()),g[k]);e.set("callback",c+".maps."+q);a.src=`https://maps.${c}apis.com/maps/api/js?`+e;d[q]=f;a.onerror=()=>h=n(Error(p+" could not load."));a.nonce=m.querySelector("script[nonce]")?.nonce||"";m.head.append(a)}));d[l]?console.warn(p+" only loads once. Ignoring:",g):d[l]=(f,...n)=>r.add(f)&&u().then(()=>d[l](f,...n))})({ key, v: 'weekly', language: 'ko', region: 'US' });
+    /* eslint-enable */
+    const timer = setTimeout(() => reject(new Error('Google 지도 로딩 시간 초과')), 12000);
+    google.maps.importLibrary('maps').then(() => { clearTimeout(timer); resolve(); }, (e) => { clearTimeout(timer); reject(e); });
+  });
+}
+const llOf = (p) => [typeof p.lat === 'function' ? p.lat() : p.lat, typeof p.lng === 'function' ? p.lng() : p.lng];
+
+async function gResolvePlaces(ids) {
+  const cache = LS.get(KEY.gplaces, {});
+  const { Place } = await google.maps.importLibrary('places');
+  for (const id of ids) {
+    if (state.gPlaceCoords[id]) continue;
+    const p = placeOf(id);
+    const c = cache[id];
+    if (c && c.q === p.query && c.lat != null && Date.now() - c.t < GPLACE_COORD_TTL) { state.gPlaceCoords[id] = { lat: c.lat, lng: c.lng }; continue; }
+    try {
+      let loc, pid = c && c.q === p.query ? c.pid : null;
+      if (pid) {
+        const place = new Place({ id: pid });
+        await place.fetchFields({ fields: ['location'] });
+        loc = place.location;
+      } else {
+        const osm = state.geo[id];
+        const req = { textQuery: p.query, fields: ['id', 'location'], maxResultCount: 1, region: 'us' };
+        if (osm) req.locationBias = { center: osm, radius: 5000 };
+        const { places } = await Place.searchByText(req);
+        if (!places?.length) throw new Error('검색 결과 없음');
+        pid = places[0].id; loc = places[0].location;
+      }
+      const [lat, lng] = llOf(loc);
+      state.gPlaceCoords[id] = { lat, lng };
+      cache[id] = { q: p.query, pid, lat, lng, t: Date.now() };
+    } catch (e) {
+      console.warn('Places 실패', id, e);
+      if (c && c.q === p.query) cache[id] = { q: c.q, pid: c.pid, t: 0 }; // 만료 좌표는 지우고 ID만 유지
+    }
+  }
+  LS.set(KEY.gplaces, cache);
+}
+
+async function gCompute(req) {
+  const memKey = JSON.stringify(req);
+  if (state.gRouteMem.has(memKey)) return state.gRouteMem.get(memKey);
+  const { Route } = await google.maps.importLibrary('routes');
+  const p = Route.computeRoutes(req).then((r) => r.routes?.[0] || null);
+  state.gRouteMem.set(memKey, p); // 세션 메모리에만 보관 (Google 약관상 경로 결과는 저장하지 않음)
+  p.catch(() => state.gRouteMem.delete(memKey));
+  return p;
+}
+const TRANSIT_MAX_AHEAD = 100 * 864e5, TRANSIT_MAX_BEHIND = 7 * 864e5;
+
+async function routeDayGoogle(day, segs, onSeg) {
+  const pt = (id) => coordOf(id);
+  // 1) 연속 자동차 구간은 경유지로 묶어 한 번에
+  let k = 0;
+  while (k < segs.length) {
+    const s = segs[k];
+    if (s.mode.routeMode === 'DRIVE') {
+      let e = k; while (e + 1 < segs.length && segs[e + 1].mode.routeMode === 'DRIVE') e++;
+      const run = segs.slice(k, e + 1);
+      try {
+        const req = {
+          origin: pt(run[0].from), destination: pt(run[run.length - 1].to), travelMode: 'DRIVING',
+          fields: ['legs', 'path', 'distanceMeters', 'durationMillis'],
+        };
+        if (run.length > 1) req.intermediates = run.slice(1).map((x) => ({ location: pt(x.from), via: false }));
+        const route = await gCompute(req);
+        if (!route || (route.legs?.length || 0) !== run.length) throw new Error('구간 수 불일치');
+        run.forEach((x, j) => { const L = route.legs[j]; onSeg(x, { meters: L.distanceMeters, seconds: Math.round((L.durationMillis ?? 0) / 1000), path: (L.path || []).map(llOf), source: 'google' }); });
+      } catch (err) { console.warn('Google DRIVE 실패', err); for (const x of run) onSeg(x, await safeOSM(x)); }
+      k = e + 1; continue;
+    }
+    if (s.mode.routeMode === 'WALK') {
+      try {
+        const route = await gCompute({ origin: pt(s.from), destination: pt(s.to), travelMode: 'WALKING', fields: ['path', 'distanceMeters', 'durationMillis'] });
+        if (!route) throw new Error('결과 없음');
+        onSeg(s, { meters: route.distanceMeters, seconds: Math.round(route.durationMillis / 1000), path: route.path.map(llOf), source: 'google' });
+      } catch (err) { console.warn('Google WALK 실패', err); onSeg(s, await safeOSM(s)); }
+    } else if (s.mode.routeMode === 'TRANSIT') {
+      const dep = zonedDate(day.date, s.depTime, state.trip.timezone);
+      const dt = dep.getTime() - Date.now();
+      if (dt > TRANSIT_MAX_AHEAD || dt < -TRANSIT_MAX_BEHIND) { onSeg(s, { unknown: 'range' }); }
+      else {
+        try {
+          const route = await gCompute({
+            origin: pt(s.from), destination: pt(s.to), travelMode: 'TRANSIT', departureTime: dep,
+            fields: ['legs', 'path', 'distanceMeters', 'durationMillis', 'travelAdvisory', 'localizedValues'],
+          });
+          if (!route) throw new Error('결과 없음');
+          const steps = route.legs?.flatMap((L) => L.steps || []) || [];
+          const lines = [...new Set(steps.filter((x) => x.transitDetails).map((x) => { const tl = x.transitDetails.transitLine || {}; return tl.shortName || tl.name || tl.vehicle?.name; }).filter(Boolean))];
+          onSeg(s, { meters: route.distanceMeters, seconds: Math.round(route.durationMillis / 1000), path: route.path.map(llOf), source: 'google', lines, gFarePP: moneyToNum(route.travelAdvisory?.transitFare, route.localizedValues?.transitFare) });
+        } catch (err) { console.warn('Google TRANSIT 실패', err); onSeg(s, { unknown: 'fail' }); }
+      }
+    } else onSeg(s, { unknown: 'fail' });
+    k++;
+  }
+}
+function moneyToNum(m, localized) {
+  try {
+    if (m && (m.units != null || m.nanos != null)) return round2(Number(m.units || 0) + Number(m.nanos || 0) / 1e9);
+    const txt = typeof localized === 'string' ? localized : localized?.text;
+    const n = txt && parseFloat(String(txt).replace(/[^0-9.]/g, ''));
+    return Number.isFinite(n) ? n : null;
+  } catch { return null; }
+}
+async function safeOSM(seg) { try { return (await routeOSM(seg)) || { unknown: 'fail' }; } catch { return { unknown: 'fail' }; } }
+
+async function routeDayOSM(day, segs, onSeg) {
+  for (const s of segs) {
+    if (s.mode.routeMode === 'TRANSIT') { onSeg(s, { unknown: 'free' }); continue; }
+    onSeg(s, await safeOSM(s));
+  }
+}
+
+/* ---------------- 지도 뷰 ---------------- */
+const BED = '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M3 6h2v7h6V8h7a3 3 0 0 1 3 3v7h-2v-2H5v2H3V6Zm5 6a2 2 0 1 1 0-4 2 2 0 0 1 0 4Z"/></svg>';
+function markerHTML(m) { return `<div class="marker${m.hotel ? ' hotel' : ''}${m.label.length > 2 ? ' wide' : ''}">${m.hotel ? BED : esc(m.label)}</div>`; }
+function segStyle(seg) {
+  if (seg.status === 'unknown') return { color: seg.mode.color, weight: 3, opacity: 0.55, dash: 'long' };
+  return { color: seg.mode.color, weight: 5, opacity: 0.92, dash: seg.mode.dashed ? 'dot' : null };
+}
+
+class LeafletView {
+  constructor(el) {
+    this.map = L.map(el, { zoomControl: false, attributionControl: true }).setView([37.6, -122.2], 9);
+    L.control.zoom({ position: 'topright' }).addTo(this.map);
+    this.map.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>');
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+    }).addTo(this.map);
+    this.lines = L.layerGroup().addTo(this.map);
+    this.pins = L.layerGroup().addTo(this.map);
+    this.segLayers = new Map(); this.markerById = new Map();
+  }
+  clear() { this.lines.clearLayers(); this.pins.clearLayers(); this.segLayers.clear(); this.markerById.clear(); }
+  addMarker(m) {
+    const icon = L.divIcon({ className: 'pin-icon', html: markerHTML(m), iconSize: null, iconAnchor: [13, 13] });
+    const mk = L.marker([m.lat, m.lng], { icon, zIndexOffset: m.hotel ? 0 : 100, title: m.title }).addTo(this.pins);
+    mk.bindPopup(m.popup, { closeButton: false, offset: [0, -8] });
+    this.markerById.set(m.id, mk);
+  }
+  setSeg(seg) {
+    const old = this.segLayers.get(seg.i); if (old) old.forEach((l) => this.lines.removeLayer(l));
+    if (!seg.path?.length) return;
+    const st = segStyle(seg);
+    const dash = st.dash === 'dot' ? '1 9' : st.dash === 'long' ? '6 8' : null;
+    const casing = L.polyline(seg.path, { color: '#fff', weight: st.weight + 4, opacity: 0.8, lineCap: 'round', interactive: false });
+    const line = L.polyline(seg.path, { color: st.color, weight: st.weight, opacity: st.opacity, dashArray: dash, lineCap: 'round', lineJoin: 'round' });
+    line.on('click', () => focusSeg(seg.i, false));
+    const ls = st.dash === 'dot' ? [line] : [casing, line];
+    ls.forEach((l) => l.addTo(this.lines));
+    this.segLayers.set(seg.i, ls);
+  }
+  fit(points) { if (points.length) this.map.fitBounds(L.latLngBounds(points), { paddingTopLeft: [24, 44], paddingBottomRight: [24, 56], maxZoom: 16 }); }
+  focusMarker(id) { const mk = this.markerById.get(id); if (mk) { this.map.setView(mk.getLatLng(), Math.max(this.map.getZoom(), 15)); mk.openPopup(); } }
+  highlight(i) {
+    this.segLayers.forEach((ls, k) => ls.forEach((l) => l.options.color !== '#fff' && l.setStyle({ weight: k === i ? 8 : segStyle(state.segs.find((s) => s.i === k)).weight })));
+  }
+  resize() { this.map.invalidateSize(); }
+}
+
+class GoogleView {
+  async init(el) {
+    const { Map } = await google.maps.importLibrary('maps');
+    const { AdvancedMarkerElement } = await google.maps.importLibrary('marker');
+    this.AME = AdvancedMarkerElement;
+    this.map = new Map(el, { center: { lat: 37.6, lng: -122.2 }, zoom: 9, mapId: 'DEMO_MAP_ID', disableDefaultUI: true, zoomControl: true, gestureHandling: 'greedy', clickableIcons: false });
+    this.info = new google.maps.InfoWindow();
+    this.segLayers = new Map(); this.markers = new Map();
+    return this;
+  }
+  clear() { this.segLayers.forEach((ls) => ls.forEach((l) => l.setMap(null))); this.markers.forEach((m) => (m.map = null)); this.segLayers.clear(); this.markers.clear(); this.info.close(); }
+  addMarker(m) {
+    const el = document.createElement('div'); el.innerHTML = markerHTML(m);
+    const mk = new this.AME({ map: this.map, position: { lat: m.lat, lng: m.lng }, content: el.firstElementChild, title: m.title, zIndex: m.hotel ? 1 : 10 });
+    mk.anchorTop = false;
+    mk.addListener('click', () => { this.info.setContent(m.popup); this.info.open({ map: this.map, anchor: mk }); });
+    this.markers.set(m.id, { mk, m });
+  }
+  setSeg(seg) {
+    const old = this.segLayers.get(seg.i); if (old) old.forEach((l) => l.setMap(null));
+    if (!seg.path?.length) return;
+    const st = segStyle(seg);
+    const path = seg.path.map(([lat, lng]) => ({ lat, lng }));
+    const opts = { path, map: this.map, strokeColor: st.color, strokeWeight: st.weight, strokeOpacity: st.opacity, zIndex: 2 };
+    if (st.dash === 'dot') Object.assign(opts, { strokeOpacity: 0, icons: [{ icon: { path: google.maps.SymbolPath.CIRCLE, fillOpacity: 1, fillColor: st.color, strokeOpacity: 0, scale: 3 }, offset: '0', repeat: '11px' }] });
+    if (st.dash === 'long') Object.assign(opts, { strokeOpacity: 0, icons: [{ icon: { path: 'M 0,-1 0,1', strokeOpacity: st.opacity, strokeColor: st.color, scale: 3 }, offset: '0', repeat: '14px' }] });
+    const ls = [];
+    if (!st.dash) ls.push(new google.maps.Polyline({ path, map: this.map, strokeColor: '#fff', strokeWeight: st.weight + 4, strokeOpacity: 0.8, zIndex: 1, clickable: false }));
+    const line = new google.maps.Polyline(opts); line.addListener('click', () => focusSeg(seg.i, false)); ls.push(line);
+    this.segLayers.set(seg.i, ls);
+  }
+  fit(points) {
+    if (!points.length) return;
+    const b = new google.maps.LatLngBounds(); points.forEach(([lat, lng]) => b.extend({ lat, lng }));
+    this.map.fitBounds(b, { top: 44, right: 24, bottom: 56, left: 24 });
+    if (points.length === 1) this.map.setZoom(15);
+  }
+  focusMarker(id) { const r = this.markers.get(id); if (r) { this.map.panTo({ lat: r.m.lat, lng: r.m.lng }); if (this.map.getZoom() < 15) this.map.setZoom(15); this.info.setContent(r.m.popup); this.info.open({ map: this.map, anchor: r.mk }); } }
+  highlight(i) { this.segLayers.forEach((ls, k) => { const l = ls[ls.length - 1]; const base = segStyle(state.segs.find((s) => s.i === k)).weight; if (l.get('strokeOpacity') > 0) l.setOptions({ strokeWeight: k === i ? 8 : base }); }); }
+  resize() { /* Google 지도는 자동으로 크기 조정 */ }
+}
+
+/* ---------------- 렌더링 ---------------- */
+function renderTabs() {
+  const tabs = $('#tabs');
+  tabs.innerHTML = state.trip.days.map((d, idx) => {
+    const p = dateParts(d.date);
+    return `<button class="tab" role="tab" id="tab${idx}" aria-selected="${idx === state.dayIdx}" aria-controls="day" data-idx="${idx}"><b>${d.day}일차</b><span>${p.m}/${p.d} ${p.wd}</span></button>`;
+  }).join('');
+}
+function renderLegend() {
+  $('#legend').innerHTML = Object.values(state.trip.modes).map((m) => `<span><i style="border-color:${m.color}" class="${m.dashed ? 'dash' : ''}"></i>${esc(m.label)}</span>`).join('');
+}
+function feeText(p) {
+  if (!('feeUSD' in p)) return '';
+  if (p.feeUSD === null) return '<span>입장료 미확인</span>';
+  if (p.feeUSD === 0) return '<span>무료</span>';
+  const n = state.settings.people;
+  return `<span>입장료 $${p.feeUSD} × ${n}명 = ${fmtUSD(round2(p.feeUSD * n))}</span>`;
+}
+function mapsSearchURL(p) { return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.query)}`; }
+function mapsDirURL(seg) {
+  const tm = { DRIVE: 'driving', WALK: 'walking', TRANSIT: 'transit' }[seg.mode.routeMode] || 'driving';
+  return `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(placeOf(seg.from).query)}&destination=${encodeURIComponent(placeOf(seg.to).query)}&travelmode=${tm}`;
+}
+function stopLabels(day) {
+  // 숙소는 H 마커, 나머지는 방문 순서 번호
+  let n = 0; return day.stops.map((s) => (placeOf(s.place).type === 'hotel' ? null : String(++n)));
+}
+
+function renderDay() {
+  const day = state.trip.days[state.dayIdx];
+  const p = dateParts(day.date);
+  const labels = stopLabels(day);
+  const last = day.stops[day.stops.length - 1];
+  const stay = placeOf(last.place).type === 'hotel' ? placeOf(last.place) : null;
+  state.segs = buildSegs(day);
+
+  const items = [];
+  day.stops.forEach((s, idx) => {
+    if (idx > 0) items.push(segHTML(state.segs[idx - 1]));
+    const pl = placeOf(s.place);
+    const hotel = pl.type === 'hotel';
+    items.push(`<li class="stop" data-place="${esc(s.place)}">
+      <span class="marker${hotel ? ' hotel' : ''}">${hotel ? BED : labels[idx]}</span>
+      <div><div class="name">${esc(pl.name)}</div>
+        <div class="meta">${feeText(pl)}<a href="${mapsSearchURL(pl)}" target="_blank" rel="noopener">Google 지도</a></div>
+        ${s.note ? `<div class="note">${esc(s.note)}</div>` : ''}</div>
+      <span class="time${s.time ? '' : ' none'}">${s.time ? esc(s.time) : ''}</span>
+    </li>`);
+  });
+
+  $('#day').innerHTML = `
+    <div class="day-head">
+      <h2>${day.day}일차 · ${esc(day.title || '')}</h2>
+      <div class="date">${p.y}년 ${p.m}월 ${p.d}일 (${p.wd})</div>
+      ${stay ? `<div class="stay">${BED}<span>숙소: ${esc(stay.name)}</span></div>` : '<div class="stay"><span>이날은 숙박 없음</span></div>'}
+    </div>
+    <dl class="summary" id="summary"></dl>
+    <p class="summary-note" id="summaryNote"></p>
+    <ol class="timeline">${items.join('')}</ol>
+    <div class="foot">
+      <p>시각은 제안값이고, 자동차 시간은 ${state.engine === 'google' ? 'Google 경로 기준' : '교통 정체를 반영하지 않은 OpenStreetMap 추정치'}입니다.</p>
+      <p>입장료는 성인 1인 요금 × 인원으로 계산합니다. 요금·운영시간은 출발 전에 다시 확인하세요.</p>
+    </div>`;
+  updateSummary();
+  drawDayOnMap(day, labels);
+  resolveRoutes(day);
+  const tab = $(`#tab${state.dayIdx}`); tab?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
+}
+
+function segHTML(seg) {
+  const kind = fareKind(seg.modeKey);
+  const rail = `<span class="rail${seg.mode.dashed ? ' dash' : ''}${seg.status === 'unknown' ? ' unknown' : ''}" style="border-color:${seg.mode.color}"></span>`;
+  let stat;
+  if (seg.status === 'pending') stat = '<span class="loading">경로 계산 중…</span>';
+  else if (seg.status === 'unknown') stat = `<span class="badge warn">경로 미확인</span><span class="stat">${seg.unknownWhy || ''}</span>`;
+  else stat = `<span class="stat">${fmtDur(seg.seconds)} · ${fmtDist(seg.meters)}</span>${seg.source === 'google' ? '<span class="badge ok">Google</span>' : '<span class="badge">OSM 추정</span>'}`;
+  const lines = seg.lines?.length ? `<span class="lines">${esc(seg.lines.join(' → '))}</span>` : '';
+  let fareUI = '';
+  if (kind) {
+    const f = segFare(seg); const input = state.fares[seg.key];
+    const ph = seg.modeKey === 'uber' ? (uberEstimate(seg) != null ? `추정 ${uberEstimate(seg)}` : '요금') : kind === 'perPerson' ? (seg.gFarePP != null ? String(seg.gFarePP) : '0.00') : '요금';
+    const label = kind === 'perPerson' ? '1인 $' : '$';
+    const res = f.total == null ? '' : kind === 'perPerson' ? `× ${state.settings.people}명 = ${fmtUSD(f.total)}${f.src === 'google' ? ' (Google)' : ''}` : f.src === 'estimate' ? '<span class="badge">가정 단가 추정</span>' : '';
+    fareUI = `<label class="fare">${label}<input inputmode="decimal" data-fare="${esc(seg.key)}" value="${input ?? ''}" placeholder="${esc(ph)}" aria-label="${esc(seg.mode.label)} 요금"></label><span>${res}</span>`;
+  }
+  return `<li class="seg" data-seg="${seg.i}">${rail}
+    <div class="seg-card" data-seg-card="${seg.i}">
+      <div class="seg-top"><span class="mode" style="color:${seg.mode.color}">${esc(seg.mode.label)}</span>${stat}${lines}</div>
+      <div class="seg-row">${fareUI}<a href="${mapsDirURL(seg)}" target="_blank" rel="noopener">길찾기 ↗</a></div>
+    </div></li>`;
+}
+
+function updateSeg(seg) {
+  const li = $(`[data-seg="${seg.i}"]`);
+  if (li) {
+    const focused = document.activeElement?.dataset?.fare === seg.key;
+    if (!focused) li.outerHTML = segHTML(seg);
+  }
+  state.view?.setSeg(seg);
+  updateSummary();
+}
+
+function updateSummary() {
+  const day = state.trip.days[state.dayIdx];
+  const segs = state.segs;
+  let sec = 0, m = 0, transport = 0, estimated = false, fareMissing = 0;
+  const unknown = segs.filter((s) => s.status === 'unknown').length;
+  const pending = segs.filter((s) => s.status === 'pending').length;
+  for (const s of segs) {
+    if (s.status === 'ok') { sec += s.seconds || 0; m += s.meters || 0; }
+    const f = segFare(s);
+    if (f.total != null) { transport += f.total; if (f.src === 'estimate') estimated = true; }
+    else if (fareKind(s.modeKey) && s.modeKey !== 'rental') fareMissing++;
+  }
+  const seen = new Set(); let adm = 0; const admUnknown = [];
+  for (const st of day.stops) {
+    if (seen.has(st.place)) continue; seen.add(st.place);
+    const pl = placeOf(st.place);
+    if (!('feeUSD' in pl)) continue;
+    if (pl.feeUSD == null) admUnknown.push(pl.name); else adm += pl.feeUSD * state.settings.people;
+  }
+  $('#summary').innerHTML = `
+    <div><dt>이동 시간</dt><dd>${pending === segs.length ? '…' : fmtDurShort(sec)}</dd></div>
+    <div><dt>이동 거리</dt><dd>${pending === segs.length ? '…' : fmtDist(m)}</dd></div>
+    <div><dt>교통비</dt><dd>${fmtUSD(round2(transport))}</dd></div>
+    <div><dt>입장료</dt><dd>${fmtUSD(round2(adm))}</dd></div>`;
+  const notes = [];
+  if (unknown) notes.push(`<b>경로 미확인 ${unknown}구간</b>은 시간·거리 합계에서 빠졌습니다`);
+  if (estimated) notes.push('교통비에 우버 가정 단가 추정이 포함됐습니다');
+  if (fareMissing) notes.push(`요금 미입력 ${fareMissing}구간`);
+  if (admUnknown.length) notes.push(`입장료 미확인: ${admUnknown.map(esc).join(', ')}`);
+  $('#summaryNote').innerHTML = notes.length ? notes.join(' · ') : `${state.settings.people}명 기준 합계 · 교통비 ${fmtUSD(round2(transport))} + 입장료 ${fmtUSD(round2(adm))} = <b style="color:var(--text)">${fmtUSD(round2(transport + adm))}</b>`;
+  if (notes.length) $('#summaryNote').innerHTML += ` · 총 ${fmtUSD(round2(transport + adm))}`;
+}
+
+function drawDayOnMap(day, labels) {
+  const v = state.view; if (!v) return;
+  v.clear();
+  const groups = new Map();
+  day.stops.forEach((s, idx) => {
+    const c = coordOf(s.place); if (!c) return;
+    const pl = placeOf(s.place);
+    const g = groups.get(s.place) || { id: s.place, lat: c.lat, lng: c.lng, hotel: pl.type === 'hotel', labels: [], title: pl.name, times: [] };
+    if (labels[idx]) g.labels.push(labels[idx]);
+    if (s.time) g.times.push(s.time);
+    groups.set(s.place, g);
+  });
+  const pts = [];
+  groups.forEach((g) => {
+    const pl = placeOf(g.id);
+    g.label = g.hotel ? 'H' : g.labels.join('·');
+    g.popup = `<b>${esc(pl.name)}</b>${g.times.length ? `<br>${g.times.map(esc).join(', ')}` : ''}${'feeUSD' in pl ? `<br>${pl.feeUSD == null ? '입장료 미확인' : pl.feeUSD === 0 ? '무료' : `입장료 $${pl.feeUSD}`}` : ''}`;
+    v.addMarker(g); pts.push([g.lat, g.lng]);
+  });
+  state.dayPoints = pts;
+  v.fit(pts);
+}
+
+async function resolveRoutes(day) {
+  const token = ++state.token;
+  const onSeg = (seg, r) => {
+    if (token !== state.token) return;
+    if (!r || r.unknown) {
+      const a = coordOf(seg.from), b = coordOf(seg.to);
+      Object.assign(seg, { status: 'unknown', path: a && b ? [[a.lat, a.lng], [b.lat, b.lng]] : null, meters: null, seconds: null,
+        unknownWhy: r?.unknown === 'range' ? '조회 가능 기간(100일 이내) 밖' : r?.unknown === 'free' ? '무료 지도는 대중교통 경로 미지원' : '경로 조회 실패' });
+    } else Object.assign(seg, { status: 'ok', ...r });
+    updateSeg(seg);
+  };
+  try {
+    if (state.engine === 'google') {
+      await gResolvePlaces([...new Set(day.stops.map((s) => s.place))]);
+      if (token !== state.token) return;
+      drawDayOnMap(day, stopLabels(day));
+      await routeDayGoogle(day, state.segs, onSeg);
+    } else await routeDayOSM(day, state.segs, onSeg);
+  } catch (e) {
+    console.error(e);
+    state.segs.filter((s) => s.status === 'pending').forEach((s) => onSeg(s, { unknown: 'fail' }));
+  }
+}
+
+function focusSeg(i, fitMap = true) {
+  const seg = state.segs.find((s) => s.i === i); if (!seg) return;
+  document.querySelectorAll('.seg-card.focus').forEach((el) => el.classList.remove('focus'));
+  const card = $(`[data-seg-card="${i}"]`);
+  card?.classList.add('focus');
+  if (!fitMap) card?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  if (fitMap && seg.path?.length) state.view?.fit(seg.path);
+  state.view?.highlight(i);
+}
+
+function selectDay(idx) {
+  state.dayIdx = Math.max(0, Math.min(state.trip.days.length - 1, idx));
+  LS.set(KEY.day, state.dayIdx);
+  history.replaceState(null, '', `#d${state.trip.days[state.dayIdx].day}`);
+  document.querySelectorAll('.tab').forEach((t) => t.setAttribute('aria-selected', String(+t.dataset.idx === state.dayIdx)));
+  $('#day').setAttribute('aria-labelledby', `tab${state.dayIdx}`);
+  $('#day').scrollTop = 0;
+  renderDay();
+}
+
+/* ---------------- 지도 엔진 전환 ---------------- */
+async function startMap() {
+  const el = $('#map');
+  const wantGoogle = state.settings.engine === 'auto' && state.settings.apiKey;
+  if (wantGoogle) {
+    try {
+      await loadGoogle(state.settings.apiKey);
+      if (state.gAuthFailed) throw new Error('인증 실패');
+      state.view = await new GoogleView().init(el);
+      state.engine = 'google';
+    } catch (e) {
+      console.warn(e);
+      toast('Google 지도를 불러오지 못해 무료 지도로 표시합니다');
+    }
+  }
+  if (!state.view) {
+    if (!window.L) { el.innerHTML = '<div class="map-empty">지도를 불러오지 못했습니다. 아래 목록은 그대로 볼 수 있습니다.</div>'; state.engine = 'none'; }
+    else { state.view = new LeafletView(el); state.engine = 'osm'; }
+  }
+  renderBadge();
+}
+function onGoogleFailure(msg) {
+  if (state.engine !== 'google') return;
+  toast(`${msg}. 무료 지도로 전환합니다`, 4500);
+  state.view?.clear();
+  const el = $('#map'); const fresh = el.cloneNode(false); el.replaceWith(fresh);
+  state.view = window.L ? new LeafletView(fresh) : null; state.engine = state.view ? 'osm' : 'none';
+  state.gPlaceCoords = {};
+  renderBadge(); renderDay();
+}
+function renderBadge() {
+  $('#engineBadge').textContent = state.engine === 'google' ? 'Google 지도' : state.engine === 'osm' ? (state.settings.apiKey && state.settings.engine === 'auto' ? '무료 지도 (Google 실패)' : '무료 지도 · API 키 없음') : '지도 없음';
+}
+
+/* ---------------- 설정 ---------------- */
+function openSettings() {
+  const f = $('#settingsForm'); const s = state.settings;
+  $('#peopleOut').textContent = s.people;
+  f.engine.value = s.engine;
+  $('#apiKey').value = s.apiKey || '';
+  f.ub_base.value = s.uber.base; f.ub_mile.value = s.uber.mile; f.ub_min.value = s.uber.min; f.ub_floor.value = s.uber.floor;
+  $('#settings').showModal();
+}
+function bindSettings() {
+  const f = $('#settingsForm');
+  $('#btnSettings').addEventListener('click', openSettings);
+  f.querySelectorAll('[data-step]').forEach((b) => b.addEventListener('click', () => {
+    state.settings.people = Math.max(1, Math.min(20, state.settings.people + +b.dataset.step));
+    $('#peopleOut').textContent = state.settings.people; saveSettings(); refreshDayNumbers();
+  }));
+  f.querySelectorAll('input[name="engine"]').forEach((r) => r.addEventListener('change', () => {
+    state.settings.engine = f.engine.value; saveSettings(); toast('지도 설정을 적용하려면 다시 불러옵니다'); setTimeout(() => location.reload(), 700);
+  }));
+  ['ub_base', 'ub_mile', 'ub_min', 'ub_floor'].forEach((n) => f[n].addEventListener('change', () => {
+    const v = parseFloat(f[n].value); if (!Number.isFinite(v) || v < 0) return;
+    state.settings.uber[{ ub_base: 'base', ub_mile: 'mile', ub_min: 'min', ub_floor: 'floor' }[n]] = v; saveSettings(); refreshDayNumbers();
+  }));
+  $('#btnShowKey').addEventListener('click', () => { const i = $('#apiKey'); i.type = i.type === 'password' ? 'text' : 'password'; $('#btnShowKey').textContent = i.type === 'password' ? '보기' : '숨기기'; });
+  $('#btnSaveKey').addEventListener('click', () => {
+    const v = $('#apiKey').value.trim();
+    if (v && !/^[A-Za-z0-9_-]{20,}$/.test(v)) { toast('API 키 형식이 올바르지 않습니다'); return; }
+    state.settings.apiKey = v; if (v) state.settings.engine = 'auto'; saveSettings(); location.reload();
+  });
+  $('#btnDelKey').addEventListener('click', () => { state.settings.apiKey = ''; saveSettings(); LS.del(KEY.gplaces); location.reload(); });
+  $('#btnClearFares').addEventListener('click', () => { if (!confirm('입력한 요금을 모두 지울까요?')) return; state.fares = {}; LS.del(KEY.fares); refreshDayNumbers(); toast('입력한 요금을 지웠습니다'); });
+  $('#btnClearCache').addEventListener('click', () => { state.osmLive = {}; LS.del(KEY.osm); LS.del(KEY.gplaces); state.gRouteMem.clear(); toast('캐시를 지웠습니다'); });
+}
+function refreshDayNumbers() {
+  // 인원·단가·요금 변경: 경로는 다시 계산하지 않고 표시만 갱신
+  const day = state.trip.days[state.dayIdx];
+  state.segs.forEach((s) => { const li = $(`[data-seg="${s.i}"]`); if (li && document.activeElement?.dataset?.fare !== s.key) li.outerHTML = segHTML(s); });
+  document.querySelectorAll('.stop').forEach((li, idx) => { const meta = li.querySelector('.meta'); const pl = placeOf(day.stops[idx].place); meta.innerHTML = `${feeText(pl)}<a href="${mapsSearchURL(pl)}" target="_blank" rel="noopener">Google 지도</a>`; });
+  updateSummary();
+}
+
+/* ---------------- 이벤트 ---------------- */
+function bindUI() {
+  $('#tabs').addEventListener('click', (e) => { const b = e.target.closest('.tab'); if (b) selectDay(+b.dataset.idx); });
+  $('#tabs').addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); selectDay(state.dayIdx + (e.key === 'ArrowRight' ? 1 : -1)); $(`#tab${state.dayIdx}`).focus(); }
+  });
+  $('#day').addEventListener('click', (e) => {
+    if (e.target.closest('a, input, label')) return;
+    const st = e.target.closest('.stop'); if (st) { state.view?.focusMarker(st.dataset.place); return; }
+    const sc = e.target.closest('[data-seg-card]'); if (sc) focusSeg(+sc.dataset.segCard);
+  });
+  $('#day').addEventListener('change', (e) => {
+    const inp = e.target.closest('[data-fare]'); if (!inp) return;
+    const raw = inp.value.trim().replace(/[$,\s]/g, '');
+    if (raw === '') delete state.fares[inp.dataset.fare];
+    else { const v = parseFloat(raw); if (!Number.isFinite(v) || v < 0) { toast('숫자로 입력해 주세요'); return; } state.fares[inp.dataset.fare] = v; }
+    LS.set(KEY.fares, state.fares);
+    inp.blur(); refreshDayNumbers();
+  });
+  $('#btnMapSize').addEventListener('click', () => {
+    const big = $('#app').classList.toggle('map-big'); LS.set(KEY.mapBig, big);
+    setTimeout(() => { state.view?.resize(); if (state.dayPoints) state.view?.fit(state.dayPoints); }, 220);
+  });
+  window.addEventListener('resize', () => state.view?.resize());
+  window.addEventListener('hashchange', () => { const d = dayFromHash(); if (d != null && d !== state.dayIdx) selectDay(d); });
+}
+function dayFromHash() {
+  const m = location.hash.match(/^#d(\d+)$/); if (!m) return null;
+  const idx = state.trip.days.findIndex((d) => d.day === +m[1]); return idx >= 0 ? idx : null;
+}
+
+/* ---------------- 시작 ---------------- */
+async function main() {
+  try {
+    const [trip, geo, pre] = await Promise.all([
+      fetch('trip.json', { cache: 'no-cache' }).then((r) => { if (!r.ok) throw new Error('trip.json'); return r.json(); }),
+      fetch('data/places-geo.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : {})).catch(() => ({})),
+      fetch('data/routes-osm.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : {})).catch(() => ({})),
+    ]);
+    state.trip = trip; state.geo = geo; state.osmPre = pre;
+  } catch (e) {
+    $('#day').innerHTML = '<p>trip.json을 읽지 못했습니다. 파일을 직접 열지 말고 웹 서버(GitHub Pages 등)로 열어 주세요.</p>';
+    return;
+  }
+  document.title = state.trip.title || '여행 동선';
+  $('#tripTitle').textContent = state.trip.title || '여행 동선';
+  if (LS.get(KEY.mapBig, false)) $('#app').classList.add('map-big');
+  state.dayIdx = dayFromHash() ?? Math.min(LS.get(KEY.day, 0), state.trip.days.length - 1);
+  renderTabs(); renderLegend(); bindUI(); bindSettings();
+  await startMap();
+  selectDay(state.dayIdx);
+}
+main();

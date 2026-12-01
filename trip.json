@@ -1,0 +1,106 @@
+{
+  "title": "샌프란시스코 여행 2027.02.13~21",
+  "timezone": "America/Los_Angeles",
+  "currency": "USD",
+  "modes": {
+    "rental": { "label": "렌터카", "color": "#1a73e8", "dashed": false, "routeMode": "DRIVE" },
+    "uber": { "label": "우버", "color": "#111111", "dashed": false, "routeMode": "DRIVE" },
+    "transit": { "label": "대중교통", "color": "#188038", "dashed": false, "routeMode": "TRANSIT" },
+    "walk": { "label": "도보", "color": "#f29900", "dashed": true, "routeMode": "WALK" }
+  },
+  "places": {
+    "sfo": { "name": "SFO 공항", "query": "San Francisco International Airport" },
+    "hotelSJ": { "name": "산호세 호텔(후보)", "query": "Hyatt Place San Jose Downtown", "type": "hotel" },
+    "hotelSF": { "name": "SF 호텔(후보)", "query": "Handlery Union Square Hotel, San Francisco", "type": "hotel" },
+    "tech": { "name": "The Tech Interactive", "query": "The Tech Interactive, San Jose", "feeUSD": 38 },
+    "sanpedro": { "name": "산 페드로 스퀘어", "query": "San Pedro Square Market, San Jose" },
+    "church": { "name": "스탠퍼드 메모리얼 처치", "query": "Stanford Memorial Church", "feeUSD": 0 },
+    "hoover": { "name": "후버타워", "query": "Hoover Tower, Stanford" },
+    "cantor": { "name": "캔터 미술관", "query": "Cantor Arts Center, Stanford", "feeUSD": 0 },
+    "chm": { "name": "컴퓨터역사박물관", "query": "Computer History Museum, Mountain View", "feeUSD": 19.5 },
+    "google": { "name": "구글 방문센터", "query": "Google Visitor Experience, 2000 N Shoreline Blvd, Mountain View", "feeUSD": 0 },
+    "apple": { "name": "애플파크 방문센터", "query": "Apple Park Visitor Center, Cupertino", "feeUSD": 0 },
+    "intel": { "name": "인텔 박물관", "query": "Intel Museum, 2200 Mission College Blvd, Santa Clara", "feeUSD": 0 },
+    "nvidia": { "name": "엔비디아 본사 외관", "query": "NVIDIA, 2788 San Tomas Expressway, Santa Clara", "feeUSD": 0 },
+    "diridon": { "name": "산호세 디리돈역", "query": "San Jose Diridon Station" },
+    "caltrainSF": { "name": "SF Caltrain역", "query": "San Francisco Caltrain Station, 700 4th Street" },
+    "ferry": { "name": "페리빌딩", "query": "Ferry Building, San Francisco", "feeUSD": 0 },
+    "powell": { "name": "파월 케이블카 승차장", "query": "Powell Street Cable Car Turnaround, San Francisco" },
+    "lombard": { "name": "롬바드 스트리트", "query": "Lombard Street at Hyde Street, San Francisco", "feeUSD": 0 },
+    "pier39": { "name": "피어 39 바다사자", "query": "Pier 39 Sea Lions, San Francisco", "feeUSD": 0 },
+    "palace": { "name": "팰리스 오브 파인아트", "query": "Palace of Fine Arts, San Francisco", "feeUSD": 0 },
+    "academy": { "name": "캘리포니아 과학아카데미", "query": "California Academy of Sciences", "feeUSD": 49 },
+    "deyoung": { "name": "드영 미술관", "query": "de Young Museum, San Francisco", "feeUSD": 20 },
+    "ggb": { "name": "금문교 웰컴센터", "query": "Golden Gate Bridge Welcome Center", "feeUSD": 0 },
+    "chinatown": { "name": "차이나타운 드래곤 게이트", "query": "Dragon Gate, Chinatown, San Francisco", "feeUSD": 0 },
+    "sfmoma": { "name": "SFMOMA", "query": "San Francisco Museum of Modern Art", "feeUSD": 30 },
+    "explo": { "name": "익스플로라토리움", "query": "Exploratorium, Pier 15, San Francisco", "feeUSD": null },
+    "presidio": { "name": "프레시디오", "query": "Presidio Visitor Center, San Francisco", "feeUSD": 0 },
+    "sausalito": { "name": "소살리토 페리 선착장", "query": "Sausalito Ferry Terminal" },
+    "powellBart": { "name": "Powell St BART역", "query": "Powell Street BART Station, San Francisco" }
+  },
+  "days": [
+    { "day": 1, "date": "2027-02-13", "title": "도착·산호세", "stops": [
+      { "place": "sfo", "time": null, "mode": null },
+      { "place": "hotelSJ", "time": null, "mode": "uber", "note": "짐 맡기기" },
+      { "place": "tech", "time": "13:30", "mode": "walk" },
+      { "place": "sanpedro", "time": "17:30", "mode": "walk" },
+      { "place": "hotelSJ", "time": null, "mode": "walk" }
+    ] },
+    { "day": 2, "date": "2027-02-14", "title": "스탠퍼드·실리콘밸리", "stops": [
+      { "place": "hotelSJ", "time": "08:45", "mode": null },
+      { "place": "church", "time": "09:30", "mode": "uber" },
+      { "place": "hoover", "time": null, "mode": "walk" },
+      { "place": "cantor", "time": null, "mode": "walk" },
+      { "place": "chm", "time": "13:00", "mode": "uber" },
+      { "place": "google", "time": "15:15", "mode": "uber" },
+      { "place": "apple", "time": "16:45", "mode": "uber" },
+      { "place": "hotelSJ", "time": null, "mode": "uber" }
+    ] },
+    { "day": 3, "date": "2027-02-15", "title": "인텔 후 SF 이동", "stops": [
+      { "place": "hotelSJ", "time": "08:30", "mode": null, "note": "체크아웃 후 짐 보관" },
+      { "place": "intel", "time": "09:00", "mode": "uber", "note": "공휴일 운영 확인" },
+      { "place": "nvidia", "time": null, "mode": "uber" },
+      { "place": "hotelSJ", "time": null, "mode": "uber", "note": "짐 찾기" },
+      { "place": "diridon", "time": null, "mode": "uber" },
+      { "place": "caltrainSF", "time": null, "mode": "transit", "note": "Caltrain" },
+      { "place": "hotelSF", "time": null, "mode": "transit" },
+      { "place": "ferry", "time": "15:00", "mode": "transit" },
+      { "place": "hotelSF", "time": null, "mode": "transit" }
+    ] },
+    { "day": 4, "date": "2027-02-16", "title": "케이블카·부두", "stops": [
+      { "place": "hotelSF", "time": null, "mode": null },
+      { "place": "powell", "time": null, "mode": "walk" },
+      { "place": "lombard", "time": null, "mode": "transit", "note": "파월-하이드 케이블카" },
+      { "place": "pier39", "time": null, "mode": "walk" },
+      { "place": "palace", "time": null, "mode": "uber" },
+      { "place": "hotelSF", "time": null, "mode": "uber" }
+    ] },
+    { "day": 5, "date": "2027-02-17", "title": "골든게이트 파크·금문교", "stops": [
+      { "place": "hotelSF", "time": null, "mode": null },
+      { "place": "academy", "time": "09:30", "mode": "transit" },
+      { "place": "deyoung", "time": "13:00", "mode": "walk" },
+      { "place": "ggb", "time": "16:00", "mode": "uber" },
+      { "place": "hotelSF", "time": null, "mode": "uber" }
+    ] },
+    { "day": 6, "date": "2027-02-18", "title": "차이나타운·미술관", "stops": [
+      { "place": "hotelSF", "time": null, "mode": null },
+      { "place": "chinatown", "time": "10:00", "mode": "walk" },
+      { "place": "sfmoma", "time": "12:00", "mode": "walk" },
+      { "place": "explo", "time": "15:00", "mode": "transit", "note": "주간 운영시간 확인" },
+      { "place": "hotelSF", "time": null, "mode": "transit" }
+    ] },
+    { "day": 7, "date": "2027-02-19", "title": "프레시디오·소살리토", "stops": [
+      { "place": "hotelSF", "time": null, "mode": null },
+      { "place": "presidio", "time": null, "mode": "transit" },
+      { "place": "sausalito", "time": null, "mode": "uber" },
+      { "place": "ferry", "time": null, "mode": "transit", "note": "페리" },
+      { "place": "hotelSF", "time": null, "mode": "transit" }
+    ] },
+    { "day": 8, "date": "2027-02-20", "title": "출국", "stops": [
+      { "place": "hotelSF", "time": "07:00", "mode": null },
+      { "place": "powellBart", "time": null, "mode": "walk" },
+      { "place": "sfo", "time": null, "mode": "transit", "note": "BART" }
+    ] }
+  ]
+}
