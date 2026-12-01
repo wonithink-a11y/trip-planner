@@ -10,12 +10,12 @@ const LS = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* 저장 불가 환경 */ } },
   del(k) { try { localStorage.removeItem(k); } catch { /* noop */ } },
 };
-const KEY = { settings: 'tp.settings.v1', fares: 'tp.fares.v1', osm: 'tp.osmRoutes.v1', gplaces: 'tp.gPlaces.v1', day: 'tp.day.v1', mapBig: 'tp.mapBig.v1' };
+const KEY = { transit: 'tp.transitRoutes.v1', settings: 'tp.settings.v1', fares: 'tp.fares.v1', osm: 'tp.osmRoutes.v1', gplaces: 'tp.gPlaces.v1', day: 'tp.day.v1', mapBig: 'tp.mapBig.v1' };
 const DEFAULT_SETTINGS = { people: 3, engine: 'auto', apiKey: '', uber: { base: 3, mile: 2, min: 0.4, floor: 10 } };
 const GPLACE_COORD_TTL = 30 * 864e5; // Google 좌표는 30일까지만 보관 (Place ID는 무기한 허용)
 
 const state = {
-  trip: null, geo: {}, osmPre: {}, osmLive: LS.get(KEY.osm, {}),
+  trip: null, geo: {}, osmPre: {}, osmLive: LS.get(KEY.osm, {}), trLive: LS.get(KEY.transit, {}),
   settings: { ...DEFAULT_SETTINGS, ...LS.get(KEY.settings, {}), uber: { ...DEFAULT_SETTINGS.uber, ...(LS.get(KEY.settings, {}).uber || {}) } },
   fares: LS.get(KEY.fares, {}),
   dayIdx: 0, engine: 'osm', view: null, segs: [], token: 0,
@@ -81,6 +81,7 @@ function buildSegs(day) {
     segs.push({
       i, from: a.place, to: b.place, modeKey: b.mode, mode,
       key: `${day.date}:${i}:${a.place}>${b.place}`,
+      transitModes: Array.isArray(b.transitModes) && b.transitModes.length ? b.transitModes : null,
       status: 'pending', source: null, meters: null, seconds: null, path: null, lines: null, gFarePP: null,
       depTime: depTimeFor(day, i - 1),
     });
@@ -220,18 +221,20 @@ async function routeDayGoogle(day, segs, onSeg) {
     } else if (s.mode.routeMode === 'TRANSIT') {
       const dep = zonedDate(day.date, s.depTime, state.trip.timezone);
       const dt = dep.getTime() - Date.now();
-      if (dt > TRANSIT_MAX_AHEAD || dt < -TRANSIT_MAX_BEHIND) { onSeg(s, { unknown: 'range' }); }
+      if (dt > TRANSIT_MAX_AHEAD || dt < -TRANSIT_MAX_BEHIND) { const alt = await safeTransitous(day, s); onSeg(s, alt.unknown ? { unknown: 'range' } : alt); }
       else {
         try {
           const route = await gCompute({
             origin: pt(s.from), destination: pt(s.to), travelMode: 'TRANSIT', departureTime: dep,
+            ...(s.transitModes?.includes('RAIL') ? { transitPreference: { allowedTransitModes: ['RAIL'] } } : {}),
             fields: ['legs', 'path', 'distanceMeters', 'durationMillis', 'travelAdvisory', 'localizedValues'],
           });
           if (!route) throw new Error('결과 없음');
           const steps = route.legs?.flatMap((L) => L.steps || []) || [];
           const lines = [...new Set(steps.filter((x) => x.transitDetails).map((x) => { const tl = x.transitDetails.transitLine || {}; return tl.shortName || tl.name || tl.vehicle?.name; }).filter(Boolean))];
-          onSeg(s, { meters: route.distanceMeters, seconds: Math.round(route.durationMillis / 1000), path: route.path.map(llOf), source: 'google', lines, gFarePP: moneyToNum(route.travelAdvisory?.transitFare, route.localizedValues?.transitFare) });
-        } catch (err) { console.warn('Google TRANSIT 실패', err); onSeg(s, { unknown: 'fail' }); }
+          const pieces = steps.filter((x) => x.path?.length).map((x) => ({ walk: /WALK/.test(String(x.travelMode)), path: x.path.map(llOf) }));
+          onSeg(s, { meters: route.distanceMeters, seconds: Math.round(route.durationMillis / 1000), path: route.path.map(llOf), pieces: pieces.length ? pieces : null, source: 'google', lines, gFarePP: moneyToNum(route.travelAdvisory?.transitFare, route.localizedValues?.transitFare) });
+        } catch (err) { console.warn('Google TRANSIT 실패', err); onSeg(s, await safeTransitous(day, s)); }
       }
     } else onSeg(s, { unknown: 'fail' });
     k++;
@@ -249,9 +252,88 @@ async function safeOSM(seg) { try { return (await routeOSM(seg)) || { unknown: '
 
 async function routeDayOSM(day, segs, onSeg) {
   for (const s of segs) {
-    if (s.mode.routeMode === 'TRANSIT') { onSeg(s, { unknown: 'free' }); continue; }
+    if (s.mode.routeMode === 'TRANSIT') { onSeg(s, await safeTransitous(day, s)); continue; }
     onSeg(s, await safeOSM(s));
   }
+}
+
+/* ---------------- 경로: 무료 대중교통(Transitous, GTFS 기반 오픈소스) ---------------- */
+// 2027년 2월 시간표는 아직 공개되지 않으므로, 여행일이 가까우면 그 날짜로,
+// 멀면 "가장 가까운 같은 요일·같은 시각"의 현재 시간표로 조회해 추정한다.
+const TRANSITOUS_CACHE_MS = 7 * 864e5;
+const TRANSITOUS_EXACT_WITHIN_MS = 45 * 864e5;
+function transitQueryTime(day, seg) {
+  const tz = state.trip.timezone;
+  const exact = zonedDate(day.date, seg.depTime, tz);
+  const now = Date.now();
+  if (exact.getTime() > now + 36e5 && exact.getTime() - now < TRANSITOUS_EXACT_WITHIN_MS) return { at: exact, proxy: false };
+  const wd = new Date(`${day.date}T12:00:00Z`).getUTCDay();
+  for (let k = 1; k <= 8; k++) {
+    const d = new Date(now + k * 864e5);
+    const ymd = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+    if (new Date(`${ymd}T12:00:00Z`).getUTCDay() === wd) return { at: zonedDate(ymd, seg.depTime, tz), proxy: true, ymd };
+  }
+  return { at: exact, proxy: false };
+}
+function pathLength(path) {
+  let m = 0;
+  for (let k = 1; k < path.length; k++) {
+    const [a1, o1] = path[k - 1], [a2, o2] = path[k];
+    const x = ((o2 - o1) * Math.PI / 180) * Math.cos(((a1 + a2) / 2) * Math.PI / 180), y = (a2 - a1) * Math.PI / 180;
+    m += Math.sqrt(x * x + y * y) * 6371e3;
+  }
+  return m;
+}
+const AGENCY_SHORT = {
+  'San Francisco Municipal Transportation Agency': 'Muni', 'Bay Area Rapid Transit': 'BART', 'SFO Airport': 'AirTrain',
+  'Golden Gate Ferry': '골든게이트 페리', 'Golden Gate Transit': '골든게이트 버스', 'San Francisco Bay Ferry': 'SF Bay 페리',
+};
+const MODE_KO = { FUNICULAR: '케이블카', CABLE_CAR: '케이블카', FERRY: '페리', BUS: '버스', TRAM: '트램', SUBWAY: '', REGIONAL_RAIL: '', RAIL: '', SUBURBAN: '' };
+function legLabel(l) {
+  const agency = AGENCY_SHORT[l.agencyName] ?? (l.agencyName || '');
+  let name = l.routeShortName || l.routeLongName || '';
+  if (/^(Local|Limited|Express|Baby Bullet)/i.test(name) && /Caltrain/i.test(agency)) name = name.replace(/\s*(Weekday|Weekend)$/i, '');
+  const kind = MODE_KO[l.mode] ?? '';
+  if (agency === 'AirTrain') return 'AirTrain';
+  return [agency, agency.includes(kind) ? '' : kind, name].filter(Boolean).join(' ');
+}
+async function routeTransitous(day, seg) {
+  const a = coordOf(seg.from), b = coordOf(seg.to);
+  if (!a || !b) return null;
+  const q = transitQueryTime(day, seg);
+  const modes = seg.transitModes ? seg.transitModes.join(',') : '';
+  const key = `tr:${r5(a.lat)},${r5(a.lng)};${r5(b.lat)},${r5(b.lng)}@${q.proxy ? `wd${new Date(`${day.date}T12:00:00Z`).getUTCDay()}` : day.date}T${seg.depTime}${modes ? `/${modes}` : ''}`;
+  const hit = state.trLive[key];
+  if (hit && Date.now() - hit.t < TRANSITOUS_CACHE_MS) return hit.r;
+  const base = `https://api.transitous.org/api/v5/plan?fromPlace=${a.lat},${a.lng}&toPlace=${b.lat},${b.lng}&time=${q.at.toISOString()}&numItineraries=3`;
+  const get = async (url) => { const res = await fetch(url); if (!res.ok) throw new Error(`Transitous ${res.status}`); return res.json(); };
+  let its, modeMiss = false;
+  try {
+    // trip.json의 transitModes(예: ["FERRY"])가 있으면 그 수단으로 먼저 찾고, 없으면 제한 없이 다시 찾는다
+    let j = await get(modes ? `${base}&transitModes=${modes}` : base);
+    its = (j.itineraries || []).filter((x) => x.legs?.length);
+    if (!its.length && modes) { modeMiss = true; j = await get(base); its = (j.itineraries || []).filter((x) => x.legs?.length); }
+  } catch (e) {
+    if (hit) return { ...hit.r, stale: true }; // 오프라인이면 오래된 결과라도 보여준다
+    throw e;
+  }
+  if (!its.length) return null;
+  // 도착이 가장 이른 경로를 고르되, 환승 1회마다 6분 손해로 쳐서 단순한 경로를 우선한다
+  const score = (x) => new Date(x.endTime).getTime() + (x.transfers || 0) * 6 * 60e3;
+  const best = its.reduce((p, c) => (score(c) < score(p) ? c : p));
+  const pieces = best.legs.map((l) => ({ walk: l.mode === 'WALK', path: l.legGeometry?.points ? decodePolyline(l.legGeometry.points, l.legGeometry.precision ?? 6) : [] }));
+  const path = pieces.flatMap((pc) => pc.path);
+  const meters = Math.round(best.legs.reduce((sum, l, k) => sum + (l.distance ?? pathLength(pieces[k].path)), 0));
+  const lines = [...new Set(best.legs.filter((l) => l.mode !== 'WALK').map(legLabel))];
+  const r = {
+    meters, seconds: Math.round((new Date(best.endTime) - new Date(best.startTime)) / 1000), path, pieces,
+    lines: lines.length ? lines : ['도보가 더 빠름'], source: 'transitous', asOf: q.proxy ? q.ymd : null, modeMiss,
+  };
+  state.trLive[key] = { t: Date.now(), r }; LS.set(KEY.transit, state.trLive);
+  return r;
+}
+async function safeTransitous(day, seg) {
+  try { return (await routeTransitous(day, seg)) || { unknown: 'fail' }; } catch (e) { console.warn('Transitous 실패', e); return { unknown: 'fail' }; }
 }
 
 /* ---------------- 지도 뷰 ---------------- */
@@ -260,6 +342,14 @@ function markerHTML(m) { return `<div class="marker${m.hotel ? ' hotel' : ''}${m
 function segStyle(seg) {
   if (seg.status === 'unknown') return { color: seg.mode.color, weight: 3, opacity: 0.55, dash: 'long' };
   return { color: seg.mode.color, weight: 5, opacity: 0.92, dash: seg.mode.dashed ? 'dot' : null };
+}
+/** 구간을 그릴 조각들. 대중교통 경로 안의 걷는 구간(환승·역까지)은 도보 스타일로 그린다. */
+function segPieces(seg) {
+  if (!seg.path?.length) return [];
+  const base = segStyle(seg);
+  if (!seg.pieces?.length || seg.status !== 'ok') return [{ path: seg.path, st: base }];
+  const walk = state.trip.modes.walk || { color: '#f29900' };
+  return seg.pieces.filter((pc) => pc.path?.length > 1).map((pc) => ({ path: pc.path, st: pc.walk && seg.mode.routeMode !== 'WALK' ? { color: walk.color, weight: 4, opacity: 0.9, dash: 'dot' } : base }));
 }
 
 class LeafletView {
@@ -283,20 +373,21 @@ class LeafletView {
   }
   setSeg(seg) {
     const old = this.segLayers.get(seg.i); if (old) old.forEach((l) => this.lines.removeLayer(l));
-    if (!seg.path?.length) return;
-    const st = segStyle(seg);
-    const dash = st.dash === 'dot' ? '1 9' : st.dash === 'long' ? '6 8' : null;
-    const casing = L.polyline(seg.path, { color: '#fff', weight: st.weight + 4, opacity: 0.8, lineCap: 'round', interactive: false });
-    const line = L.polyline(seg.path, { color: st.color, weight: st.weight, opacity: st.opacity, dashArray: dash, lineCap: 'round', lineJoin: 'round' });
-    line.on('click', () => focusSeg(seg.i, false));
-    const ls = st.dash === 'dot' ? [line] : [casing, line];
+    const ls = [];
+    for (const { path, st } of segPieces(seg)) {
+      const dash = st.dash === 'dot' ? '1 9' : st.dash === 'long' ? '6 8' : null;
+      if (!st.dash) ls.push(L.polyline(path, { color: '#fff', weight: st.weight + 4, opacity: 0.8, lineCap: 'round', interactive: false, casing: true }));
+      const line = L.polyline(path, { color: st.color, weight: st.weight, opacity: st.opacity, dashArray: dash, lineCap: 'round', lineJoin: 'round', baseW: st.weight });
+      line.on('click', () => focusSeg(seg.i, false));
+      ls.push(line);
+    }
     ls.forEach((l) => l.addTo(this.lines));
     this.segLayers.set(seg.i, ls);
   }
   fit(points) { if (points.length) this.map.fitBounds(L.latLngBounds(points), { paddingTopLeft: [24, 44], paddingBottomRight: [24, 56], maxZoom: 16 }); }
   focusMarker(id) { const mk = this.markerById.get(id); if (mk) { this.map.setView(mk.getLatLng(), Math.max(this.map.getZoom(), 15)); mk.openPopup(); } }
   highlight(i) {
-    this.segLayers.forEach((ls, k) => ls.forEach((l) => l.options.color !== '#fff' && l.setStyle({ weight: k === i ? 8 : segStyle(state.segs.find((s) => s.i === k)).weight })));
+    this.segLayers.forEach((ls, k) => ls.forEach((l) => { if (!l.options.casing) l.setStyle({ weight: k === i ? l.options.baseW + 3 : l.options.baseW }); }));
   }
   resize() { this.map.invalidateSize(); }
 }
@@ -321,15 +412,17 @@ class GoogleView {
   }
   setSeg(seg) {
     const old = this.segLayers.get(seg.i); if (old) old.forEach((l) => l.setMap(null));
-    if (!seg.path?.length) return;
-    const st = segStyle(seg);
-    const path = seg.path.map(([lat, lng]) => ({ lat, lng }));
-    const opts = { path, map: this.map, strokeColor: st.color, strokeWeight: st.weight, strokeOpacity: st.opacity, zIndex: 2 };
-    if (st.dash === 'dot') Object.assign(opts, { strokeOpacity: 0, icons: [{ icon: { path: google.maps.SymbolPath.CIRCLE, fillOpacity: 1, fillColor: st.color, strokeOpacity: 0, scale: 3 }, offset: '0', repeat: '11px' }] });
-    if (st.dash === 'long') Object.assign(opts, { strokeOpacity: 0, icons: [{ icon: { path: 'M 0,-1 0,1', strokeOpacity: st.opacity, strokeColor: st.color, scale: 3 }, offset: '0', repeat: '14px' }] });
     const ls = [];
-    if (!st.dash) ls.push(new google.maps.Polyline({ path, map: this.map, strokeColor: '#fff', strokeWeight: st.weight + 4, strokeOpacity: 0.8, zIndex: 1, clickable: false }));
-    const line = new google.maps.Polyline(opts); line.addListener('click', () => focusSeg(seg.i, false)); ls.push(line);
+    for (const pc of segPieces(seg)) {
+      const st = pc.st;
+      const path = pc.path.map(([lat, lng]) => ({ lat, lng }));
+      const opts = { path, map: this.map, strokeColor: st.color, strokeWeight: st.weight, strokeOpacity: st.opacity, zIndex: 2 };
+      if (st.dash === 'dot') Object.assign(opts, { strokeOpacity: 0, icons: [{ icon: { path: google.maps.SymbolPath.CIRCLE, fillOpacity: 1, fillColor: st.color, strokeOpacity: 0, scale: 3 }, offset: '0', repeat: '11px' }] });
+      if (st.dash === 'long') Object.assign(opts, { strokeOpacity: 0, icons: [{ icon: { path: 'M 0,-1 0,1', strokeOpacity: st.opacity, strokeColor: st.color, scale: 3 }, offset: '0', repeat: '14px' }] });
+      if (!st.dash) ls.push(new google.maps.Polyline({ path, map: this.map, strokeColor: '#fff', strokeWeight: st.weight + 4, strokeOpacity: 0.8, zIndex: 1, clickable: false }));
+      const line = new google.maps.Polyline(opts); line.addListener('click', () => focusSeg(seg.i, false));
+      line.baseW = st.dash ? null : st.weight; ls.push(line);
+    }
     this.segLayers.set(seg.i, ls);
   }
   fit(points) {
@@ -339,7 +432,7 @@ class GoogleView {
     if (points.length === 1) this.map.setZoom(15);
   }
   focusMarker(id) { const r = this.markers.get(id); if (r) { this.map.panTo({ lat: r.m.lat, lng: r.m.lng }); if (this.map.getZoom() < 15) this.map.setZoom(15); this.info.setContent(r.m.popup); this.info.open({ map: this.map, anchor: r.mk }); } }
-  highlight(i) { this.segLayers.forEach((ls, k) => { const l = ls[ls.length - 1]; const base = segStyle(state.segs.find((s) => s.i === k)).weight; if (l.get('strokeOpacity') > 0) l.setOptions({ strokeWeight: k === i ? 8 : base }); }); }
+  highlight(i) { this.segLayers.forEach((ls, k) => ls.forEach((l) => { if (l.baseW) l.setOptions({ strokeWeight: k === i ? l.baseW + 3 : l.baseW }); })); }
   resize() { /* Google 지도는 자동으로 크기 조정 */ }
 }
 
@@ -404,7 +497,9 @@ function renderDay() {
     <ol class="timeline">${items.join('')}</ol>
     <div class="foot">
       <p>시각은 제안값이고, 자동차 시간은 ${state.engine === 'google' ? 'Google 경로 기준' : '교통 정체를 반영하지 않은 OpenStreetMap 추정치'}입니다.</p>
+      <p>대중교통은 ${state.engine === 'google' ? 'Google 경로를 쓰고, 조회 기간 밖이면 ' : ''}<a href="https://transitous.org/sources/" target="_blank" rel="noopener">Transitous</a>(공개 시간표 데이터)로 조회합니다. 여행일 시간표가 아직 없으면 가장 가까운 같은 요일 시간표로 추정합니다.</p>
       <p>입장료는 성인 1인 요금 × 인원으로 계산합니다. 요금·운영시간은 출발 전에 다시 확인하세요.</p>
+      <p>소스·문의: <a href="https://github.com/wonithink-a11y/trip-planner" target="_blank" rel="noopener">github.com/wonithink-a11y/trip-planner</a></p>
     </div>`;
   updateSummary();
   drawDayOnMap(day, labels);
@@ -412,14 +507,21 @@ function renderDay() {
   const tab = $(`#tab${state.dayIdx}`); tab?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
 }
 
+function sourceBadge(seg) {
+  if (seg.source === 'google') return '<span class="badge ok">Google</span>';
+  if (seg.source === 'transitous') return seg.asOf ? `<span class="badge" title="${esc(seg.asOf)} 같은 요일 시간표로 조회">현재 시간표 추정</span>` : '<span class="badge">시간표 조회</span>';
+  return '<span class="badge">OSM 추정</span>';
+}
 function segHTML(seg) {
   const kind = fareKind(seg.modeKey);
   const rail = `<span class="rail${seg.mode.dashed ? ' dash' : ''}${seg.status === 'unknown' ? ' unknown' : ''}" style="border-color:${seg.mode.color}"></span>`;
   let stat;
   if (seg.status === 'pending') stat = '<span class="loading">경로 계산 중…</span>';
   else if (seg.status === 'unknown') stat = `<span class="badge warn">경로 미확인</span><span class="stat">${seg.unknownWhy || ''}</span>`;
-  else stat = `<span class="stat">${fmtDur(seg.seconds)} · ${fmtDist(seg.meters)}</span>${seg.source === 'google' ? '<span class="badge ok">Google</span>' : '<span class="badge">OSM 추정</span>'}`;
+  else stat = `<span class="stat">${fmtDur(seg.seconds)} · ${fmtDist(seg.meters)}</span>${sourceBadge(seg)}`;
   const lines = seg.lines?.length ? `<span class="lines">${esc(seg.lines.join(' → '))}</span>` : '';
+  const warnModes = seg.modeMiss ? `<span class="badge warn">지정 수단(${esc(seg.transitModes.join(','))}) 경로 없음</span>` : '';
+  const stale = seg.stale ? '<span class="badge">오프라인 저장본</span>' : '';
   let fareUI = '';
   if (kind) {
     const f = segFare(seg); const input = state.fares[seg.key];
@@ -430,7 +532,7 @@ function segHTML(seg) {
   }
   return `<li class="seg" data-seg="${seg.i}">${rail}
     <div class="seg-card" data-seg-card="${seg.i}">
-      <div class="seg-top"><span class="mode" style="color:${seg.mode.color}">${esc(seg.mode.label)}</span>${stat}${lines}</div>
+      <div class="seg-top"><span class="mode" style="color:${seg.mode.color}">${esc(seg.mode.label)}</span>${stat}${stale}${warnModes}</div>${lines ? `<div class="seg-lines">${lines}</div>` : ''}
       <div class="seg-row">${fareUI}<a href="${mapsDirURL(seg)}" target="_blank" rel="noopener">길찾기 ↗</a></div>
     </div></li>`;
 }
@@ -508,7 +610,7 @@ async function resolveRoutes(day) {
     if (!r || r.unknown) {
       const a = coordOf(seg.from), b = coordOf(seg.to);
       Object.assign(seg, { status: 'unknown', path: a && b ? [[a.lat, a.lng], [b.lat, b.lng]] : null, meters: null, seconds: null,
-        unknownWhy: r?.unknown === 'range' ? '조회 가능 기간(100일 이내) 밖' : r?.unknown === 'free' ? '무료 지도는 대중교통 경로 미지원' : '경로 조회 실패' });
+        unknownWhy: r?.unknown === 'range' ? '조회 가능 기간(100일 이내) 밖' : '경로 조회 실패' });
     } else Object.assign(seg, { status: 'ok', ...r });
     updateSeg(seg);
   };
@@ -610,7 +712,7 @@ function bindSettings() {
   });
   $('#btnDelKey').addEventListener('click', () => { state.settings.apiKey = ''; saveSettings(); LS.del(KEY.gplaces); location.reload(); });
   $('#btnClearFares').addEventListener('click', () => { if (!confirm('입력한 요금을 모두 지울까요?')) return; state.fares = {}; LS.del(KEY.fares); refreshDayNumbers(); toast('입력한 요금을 지웠습니다'); });
-  $('#btnClearCache').addEventListener('click', () => { state.osmLive = {}; LS.del(KEY.osm); LS.del(KEY.gplaces); state.gRouteMem.clear(); toast('캐시를 지웠습니다'); });
+  $('#btnClearCache').addEventListener('click', () => { state.osmLive = {}; LS.del(KEY.osm); state.trLive = {}; LS.del(KEY.transit); LS.del(KEY.gplaces); state.gRouteMem.clear(); toast('캐시를 지웠습니다'); });
 }
 function refreshDayNumbers() {
   // 인원·단가·요금 변경: 경로는 다시 계산하지 않고 표시만 갱신

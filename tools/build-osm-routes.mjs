@@ -19,6 +19,7 @@ const r6 = (n) => Math.round(n * 1e5) / 1e5;
 export const osmKey = (profile, a, b) => `${profile}:${r6(a.lat)},${r6(a.lng)};${r6(b.lat)},${r6(b.lng)}`;
 
 let added = 0;
+const used = new Set();
 for (const day of trip.days) {
   for (let i = 1; i < day.stops.length; i++) {
     const mode = trip.modes[day.stops[i].mode];
@@ -28,6 +29,7 @@ for (const day of trip.days) {
     const b = geo[day.stops[i].place];
     if (!a || !b) { console.warn('좌표 없음', day.day, i); continue; }
     const key = osmKey(profile, a, b);
+    used.add(key);
     if (out[key]) continue;
     const url = `https://routing.openstreetmap.de/routed-${profile}/route/v1/driving/${a.lng},${a.lat};${b.lng},${b.lat}?overview=full&geometries=polyline`;
     const res = await fetch(url, { headers: { 'User-Agent': 'trip-planner-build/1.0' } });
@@ -40,5 +42,6 @@ for (const day of trip.days) {
     await sleep(1100);
   }
 }
+for (const k of Object.keys(out)) if (!used.has(k)) delete out[k]; // 일정에서 빠진 구간 정리
 fs.writeFileSync(outFile, JSON.stringify(out) + '\n');
 console.log(`추가 ${added}개, 전체 ${Object.keys(out).length}개 → data/routes-osm.json`);

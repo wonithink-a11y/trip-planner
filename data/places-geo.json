@@ -1,8 +1,8 @@
 {
   "_note": "OpenStreetMap(Nominatim)에서 query로 찾은 좌표. 무료 지도 모드에서 사용. Google 모드에서는 Places 검색 결과를 우선 사용. 데이터 © OpenStreetMap contributors (ODbL)",
   "sfo": {
-    "lat": 37.622452,
-    "lng": -122.383989
+    "lat": 37.615662,
+    "lng": -122.388982
   },
   "hotelSJ": {
     "lat": 37.330108,

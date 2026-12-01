@@ -9,7 +9,7 @@
     "walk": { "label": "도보", "color": "#f29900", "dashed": true, "routeMode": "WALK" }
   },
   "places": {
-    "sfo": { "name": "SFO 공항", "query": "San Francisco International Airport" },
+    "sfo": { "name": "SFO 공항(국제선 터미널)", "query": "San Francisco International Airport International Terminal" },
     "hotelSJ": { "name": "산호세 호텔(후보)", "query": "Hyatt Place San Jose Downtown", "type": "hotel" },
     "hotelSF": { "name": "SF 호텔(후보)", "query": "Handlery Union Square Hotel, San Francisco", "type": "hotel" },
     "tech": { "name": "The Tech Interactive", "query": "The Tech Interactive, San Jose", "feeUSD": 38 },
@@ -63,7 +63,7 @@
       { "place": "nvidia", "time": null, "mode": "uber" },
       { "place": "hotelSJ", "time": null, "mode": "uber", "note": "짐 찾기" },
       { "place": "diridon", "time": null, "mode": "uber" },
-      { "place": "caltrainSF", "time": null, "mode": "transit", "note": "Caltrain" },
+      { "place": "caltrainSF", "time": null, "mode": "transit", "note": "Caltrain", "transitModes": ["RAIL"] },
       { "place": "hotelSF", "time": null, "mode": "transit" },
       { "place": "ferry", "time": "15:00", "mode": "transit" },
       { "place": "hotelSF", "time": null, "mode": "transit" }
@@ -71,7 +71,7 @@
     { "day": 4, "date": "2027-02-16", "title": "케이블카·부두", "stops": [
       { "place": "hotelSF", "time": null, "mode": null },
       { "place": "powell", "time": null, "mode": "walk" },
-      { "place": "lombard", "time": null, "mode": "transit", "note": "파월-하이드 케이블카" },
+      { "place": "lombard", "time": null, "mode": "transit", "note": "파월-하이드 케이블카", "transitModes": ["FUNICULAR"] },
       { "place": "pier39", "time": null, "mode": "walk" },
       { "place": "palace", "time": null, "mode": "uber" },
       { "place": "hotelSF", "time": null, "mode": "uber" }
@@ -94,13 +94,13 @@
       { "place": "hotelSF", "time": null, "mode": null },
       { "place": "presidio", "time": null, "mode": "transit" },
       { "place": "sausalito", "time": null, "mode": "uber" },
-      { "place": "ferry", "time": null, "mode": "transit", "note": "페리" },
+      { "place": "ferry", "time": null, "mode": "transit", "note": "페리", "transitModes": ["FERRY"] },
       { "place": "hotelSF", "time": null, "mode": "transit" }
     ] },
     { "day": 8, "date": "2027-02-20", "title": "출국", "stops": [
       { "place": "hotelSF", "time": "07:00", "mode": null },
       { "place": "powellBart", "time": null, "mode": "walk" },
-      { "place": "sfo", "time": null, "mode": "transit", "note": "BART" }
+      { "place": "sfo", "time": null, "mode": "transit", "note": "BART", "transitModes": ["RAIL", "TRAM"] }
     ] }
   ]
 }
