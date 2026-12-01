@@ -358,7 +358,7 @@ class LeafletView {
     L.control.zoom({ position: 'topright' }).addTo(this.map);
     this.map.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>');
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+      maxZoom: 19, crossOrigin: true, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
     }).addTo(this.map);
     this.lines = L.layerGroup().addTo(this.map);
     this.pins = L.layerGroup().addTo(this.map);
@@ -775,3 +775,7 @@ async function main() {
   selectDay(state.dayIdx);
 }
 main();
+
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch((e) => console.warn('SW 등록 실패', e)));
+}
