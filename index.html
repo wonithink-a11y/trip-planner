@@ -32,6 +32,9 @@
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
         </button>
         <div class="map-badge" id="engineBadge"></div>
+        <button class="map-locate" id="btnLocate" type="button" aria-label="현재 위치">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="currentColor"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="7.5" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+        </button>
       </div>
       <main class="day" id="day" role="tabpanel" aria-live="polite"></main>
     </section>
@@ -87,6 +90,15 @@
       </fieldset>
 
       <fieldset>
+        <legend>기기 간 옮기기</legend>
+        <div class="row wrap">
+          <button type="button" class="btn-ghost" id="btnExport">데이터 내보내기</button>
+          <label class="btn-ghost file-btn">가져오기<input type="file" id="importFile" accept="application/json,.json" hidden></label>
+        </div>
+        <p class="hint">입력한 요금, 인원, 우버 단가, 체크리스트를 파일로 옮깁니다. API 키는 포함하지 않습니다.</p>
+      </fieldset>
+
+      <fieldset>
         <legend>저장된 데이터</legend>
         <div class="row wrap">
           <button type="button" class="btn-ghost" id="btnClearFares">입력한 요금 지우기</button>
@@ -94,7 +106,7 @@
         </div>
       </fieldset>
 
-      <p class="credits">지도 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors · 경로 <a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noopener">FOSSGIS OSRM</a> · 대중교통 <a href="https://transitous.org/sources/" target="_blank" rel="noopener">Transitous</a> · <a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a><br>소스·문의 <a href="https://github.com/wonithink-a11y/trip-planner" target="_blank" rel="noopener">github.com/wonithink-a11y/trip-planner</a></p>
+      <p class="credits">지도 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors · 경로 <a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noopener">FOSSGIS OSRM</a> · 대중교통 <a href="https://transitous.org/sources/" target="_blank" rel="noopener">Transitous</a> · 날씨 <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (CC BY 4.0) · <a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a><br>소스·문의 <a href="https://github.com/wonithink-a11y/trip-planner" target="_blank" rel="noopener">github.com/wonithink-a11y/trip-planner</a></p>
     </form>
   </dialog>
 

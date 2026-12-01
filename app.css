@@ -187,3 +187,10 @@ input[type="password"], input[type="text"], input[type="number"] { padding: 9px 
 .checklist li label { display: flex; gap: 10px; align-items: flex-start; padding: 7px 0; font-size: 14px; border-bottom: 1px solid var(--line); }
 .checklist input { width: 18px; height: 18px; margin: 1px 0 0; flex: none; accent-color: var(--accent); }
 .checklist input:checked + span { color: var(--text-3); text-decoration: line-through; }
+
+.map-locate { position: absolute; right: 8px; top: 92px; z-index: 500; width: 36px; height: 36px; border-radius: 8px; border: 0; background: rgba(255,255,255,.94); color: #1a73e8; box-shadow: 0 1px 4px rgba(0,0,0,.15); display: grid; place-items: center; }
+.me-dot { width: 16px; height: 16px; border-radius: 50%; background: #1a73e8; box-shadow: 0 0 0 3px #fff, 0 0 0 9px rgba(26,115,232,.2); }
+.wx { margin-top: 4px; font-size: 13px; color: var(--text-2); display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.wx b { color: var(--text); font-weight: 600; }
+.wx .wx-src { font-size: 11px; color: var(--text-3); text-decoration: none; }
+.file-btn { cursor: pointer; display: inline-flex; align-items: center; }

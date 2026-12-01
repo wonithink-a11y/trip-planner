@@ -2,6 +2,7 @@
   "title": "샌프란시스코 여행 2027.02.13~21",
   "timezone": "America/Los_Angeles",
   "currency": "USD",
+  "climate": "2월 SFO 평균 최고 16℃ / 최저 9℃, 비 대비",
   "modes": {
     "rental": { "label": "렌터카", "color": "#1a73e8", "dashed": false, "routeMode": "DRIVE" },
     "uber": { "label": "우버", "color": "#111111", "dashed": false, "routeMode": "DRIVE" },

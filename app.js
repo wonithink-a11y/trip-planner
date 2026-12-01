@@ -10,7 +10,7 @@ const LS = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* 저장 불가 환경 */ } },
   del(k) { try { localStorage.removeItem(k); } catch { /* noop */ } },
 };
-const KEY = { checks: 'tp.checks.v1', transit: 'tp.transitRoutes.v1', settings: 'tp.settings.v1', fares: 'tp.fares.v1', osm: 'tp.osmRoutes.v1', gplaces: 'tp.gPlaces.v1', day: 'tp.day.v1', mapBig: 'tp.mapBig.v1' };
+const KEY = { wx: 'tp.weather.v1', checks: 'tp.checks.v1', transit: 'tp.transitRoutes.v1', settings: 'tp.settings.v1', fares: 'tp.fares.v1', osm: 'tp.osmRoutes.v1', gplaces: 'tp.gPlaces.v1', day: 'tp.day.v1', mapBig: 'tp.mapBig.v1' };
 const DEFAULT_SETTINGS = { people: 3, engine: 'auto', apiKey: '', uber: { base: 3, mile: 2, min: 0.4, floor: 10 } };
 const GPLACE_COORD_TTL = 30 * 864e5; // Google 좌표는 30일까지만 보관 (Place ID는 무기한 허용)
 
@@ -263,11 +263,11 @@ async function routeDayOSM(day, segs, onSeg) {
 // 멀면 "가장 가까운 같은 요일·같은 시각"의 현재 시간표로 조회해 추정한다.
 const TRANSITOUS_CACHE_MS = 7 * 864e5;
 const TRANSITOUS_EXACT_WITHIN_MS = 45 * 864e5;
-function transitQueryTime(day, seg) {
+function transitQueryTime(day, seg, forceProxy = false) {
   const tz = state.trip.timezone;
   const exact = zonedDate(day.date, seg.depTime, tz);
   const now = Date.now();
-  if (exact.getTime() > now + 36e5 && exact.getTime() - now < TRANSITOUS_EXACT_WITHIN_MS) return { at: exact, proxy: false };
+  if (!forceProxy && exact.getTime() > now + 36e5 && exact.getTime() - now < TRANSITOUS_EXACT_WITHIN_MS) return { at: exact, proxy: false };
   const wd = new Date(`${day.date}T12:00:00Z`).getUTCDay();
   for (let k = 1; k <= 8; k++) {
     const d = new Date(now + k * 864e5);
@@ -301,19 +301,24 @@ function legLabel(l) {
 async function routeTransitous(day, seg) {
   const a = coordOf(seg.from), b = coordOf(seg.to);
   if (!a || !b) return null;
-  const q = transitQueryTime(day, seg);
+  let q = transitQueryTime(day, seg);
   const modes = seg.transitModes ? seg.transitModes.join(',') : '';
   const key = `tr:${r5(a.lat)},${r5(a.lng)};${r5(b.lat)},${r5(b.lng)}@${q.proxy ? `wd${new Date(`${day.date}T12:00:00Z`).getUTCDay()}` : day.date}T${seg.depTime}${modes ? `/${modes}` : ''}`;
   const hit = state.trLive[key];
   if (hit && Date.now() - hit.t < TRANSITOUS_CACHE_MS) return hit.r;
-  const base = `https://api.transitous.org/api/v5/plan?fromPlace=${a.lat},${a.lng}&toPlace=${b.lat},${b.lng}&time=${q.at.toISOString()}&numItineraries=3`;
-  const get = async (url) => { const res = await fetch(url); if (!res.ok) throw new Error(`Transitous ${res.status}`); return res.json(); };
+  const get = async (url) => { const res = await fetch(url); if (!res.ok) throw new Error(`Transitous ${res.status}`); return (await res.json()).itineraries?.filter((x) => x.legs?.length) || []; };
   let its, modeMiss = false;
   try {
-    // trip.json의 transitModes(예: ["FERRY"])가 있으면 그 수단으로 먼저 찾고, 없으면 제한 없이 다시 찾는다
-    let j = await get(modes ? `${base}&transitModes=${modes}` : base);
-    its = (j.itineraries || []).filter((x) => x.legs?.length);
-    if (!its.length && modes) { modeMiss = true; j = await get(base); its = (j.itineraries || []).filter((x) => x.legs?.length); }
+    const search = async () => {
+      const base = `https://api.transitous.org/api/v5/plan?fromPlace=${a.lat},${a.lng}&toPlace=${b.lat},${b.lng}&time=${q.at.toISOString()}&numItineraries=3`;
+      // trip.json의 transitModes(예: ["FERRY"])가 있으면 그 수단으로 먼저 찾고, 없으면 제한 없이 다시 찾는다
+      let r = await get(modes ? `${base}&transitModes=${modes}` : base);
+      if (!r.length && modes) { r = await get(base); modeMiss = r.length > 0; }
+      return r;
+    };
+    its = await search();
+    // 여행일 시간표가 아직 없으면 같은 요일 현재 시간표로 다시 조회
+    if (!its.length && !q.proxy) { q = transitQueryTime(day, seg, true); modeMiss = false; its = await search(); }
   } catch (e) {
     if (hit) return { ...hit.r, stale: true }; // 오프라인이면 오래된 결과라도 보여준다
     throw e;
@@ -335,6 +340,41 @@ async function routeTransitous(day, seg) {
 }
 async function safeTransitous(day, seg) {
   try { return (await routeTransitous(day, seg)) || { unknown: 'fail' }; } catch (e) { console.warn('Transitous 실패', e); return { unknown: 'fail' }; }
+}
+
+/* ---------------- 날씨 (Open-Meteo, 키 없음, 16일 이내 예보만) ---------------- */
+const WX_TTL = 3 * 36e5;
+function wxText(code) {
+  if (code == null) return '';
+  if (code === 0) return '맑음'; if (code <= 2) return '구름 조금'; if (code === 3) return '흐림';
+  if (code <= 48) return '안개'; if (code <= 57) return '이슬비'; if (code <= 67) return '비';
+  if (code <= 77) return '눈'; if (code <= 82) return '소나기'; return '뇌우';
+}
+function todayYMD(tz) { return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()); }
+async function loadWeather(day) {
+  const el = $('#wx'); if (!el) return;
+  const tz = state.trip.timezone;
+  const daysAhead = (Date.parse(`${day.date}T00:00:00Z`) - Date.parse(`${todayYMD(tz)}T00:00:00Z`)) / 864e5;
+  const climate = state.trip.climate ? `<span>${esc(state.trip.climate)}</span>` : '';
+  if (daysAhead < 0 || daysAhead > 15) { el.innerHTML = climate ? `${climate}<span class="wx-src">예보는 16일 전부터</span>` : ''; return; }
+  const c = coordOf(day.stops[day.stops.length - 1].place) || coordOf(day.stops[0].place); if (!c) return;
+  const key = `${day.date}@${r5(c.lat)},${r5(c.lng)}`;
+  const cache = LS.get(KEY.wx, {});
+  let w = cache[key] && Date.now() - cache[key].t < WX_TTL ? cache[key].w : null;
+  if (!w) {
+    try {
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${c.lat}&longitude=${c.lng}&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code&timezone=${encodeURIComponent(tz)}&start_date=${day.date}&end_date=${day.date}`;
+      const j = await (await fetch(url)).json();
+      if (j.error || !j.daily) throw new Error(j.reason || 'no data');
+      const d = j.daily;
+      w = { max: d.temperature_2m_max[0], min: d.temperature_2m_min[0], pop: d.precipitation_probability_max?.[0], code: d.weather_code?.[0] };
+      cache[key] = { t: Date.now(), w }; LS.set(KEY.wx, cache);
+    } catch (e) { console.warn('날씨 실패', e); w = cache[key]?.w || null; }
+  }
+  if (!$('#wx') || state.trip.days[state.dayIdx] !== day) return;
+  $('#wx').innerHTML = w
+    ? `<b>${wxText(w.code)}</b><span>${Math.round(w.max)}° / ${Math.round(w.min)}°</span>${w.pop != null ? `<span>강수 ${w.pop}%</span>` : ''}<a class="wx-src" href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo 예보</a>`
+    : climate;
 }
 
 /* ---------------- 지도 뷰 ---------------- */
@@ -391,6 +431,13 @@ class LeafletView {
     this.segLayers.forEach((ls, k) => ls.forEach((l) => { if (!l.options.casing) l.setStyle({ weight: k === i ? l.options.baseW + 3 : l.options.baseW }); }));
   }
   resize() { this.map.invalidateSize(); }
+  showMe(lat, lng, acc) {
+    if (!this.me) {
+      this.meAcc = L.circle([lat, lng], { radius: acc, color: '#1a73e8', weight: 1, fillOpacity: 0.12, interactive: false }).addTo(this.map);
+      this.me = L.circleMarker([lat, lng], { radius: 7, color: '#fff', weight: 2, fillColor: '#1a73e8', fillOpacity: 1 }).addTo(this.map).bindPopup('현재 위치');
+    } else { this.me.setLatLng([lat, lng]); this.meAcc.setLatLng([lat, lng]).setRadius(acc); }
+    this.map.setView([lat, lng], Math.max(this.map.getZoom(), 15));
+  }
 }
 
 class GoogleView {
@@ -398,7 +445,7 @@ class GoogleView {
     const { Map: GMap } = await google.maps.importLibrary('maps'); // 내장 Map과 이름이 겹치지 않게
     const { AdvancedMarkerElement } = await google.maps.importLibrary('marker');
     this.AME = AdvancedMarkerElement;
-    this.map = new GMap(el, { center: { lat: 37.6, lng: -122.2 }, zoom: 9, mapId: 'DEMO_MAP_ID', disableDefaultUI: true, zoomControl: true, gestureHandling: 'greedy', clickableIcons: false });
+    this.map = new GMap(el, { center: { lat: 37.6, lng: -122.2 }, zoom: 9, mapId: 'DEMO_MAP_ID', disableDefaultUI: true, zoomControl: true, zoomControlOptions: { position: google.maps.ControlPosition?.RIGHT_TOP }, gestureHandling: 'greedy', clickableIcons: false });
     this.info = new google.maps.InfoWindow();
     this.segLayers = new Map(); this.markers = new Map();
     return this;
@@ -406,8 +453,9 @@ class GoogleView {
   clear() { this.segLayers.forEach((ls) => ls.forEach((l) => l.setMap(null))); this.markers.forEach((m) => (m.map = null)); this.segLayers.clear(); this.markers.clear(); this.info.close(); }
   addMarker(m) {
     const el = document.createElement('div'); el.innerHTML = markerHTML(m);
-    const mk = new this.AME({ map: this.map, position: { lat: m.lat, lng: m.lng }, content: el.firstElementChild, title: m.title, zIndex: m.hotel ? 1 : 10 });
-    mk.anchorTop = false;
+    const content = el.firstElementChild;
+    content.style.transform = 'translateY(50%)'; // 기본 기준점(아래 가운데)을 원 중심으로 맞춤
+    const mk = new this.AME({ map: this.map, position: { lat: m.lat, lng: m.lng }, content, title: m.title, zIndex: m.hotel ? 1 : 10 });
     mk.addListener('click', () => { this.info.setContent(m.popup); this.info.open({ map: this.map, anchor: mk }); });
     this.markers.set(m.id, { mk, m });
   }
@@ -435,6 +483,11 @@ class GoogleView {
   focusMarker(id) { const r = this.markers.get(id); if (r) { this.map.panTo({ lat: r.m.lat, lng: r.m.lng }); if (this.map.getZoom() < 15) this.map.setZoom(15); this.info.setContent(r.m.popup); this.info.open({ map: this.map, anchor: r.mk }); } }
   highlight(i) { this.segLayers.forEach((ls, k) => ls.forEach((l) => { if (l.baseW) l.setOptions({ strokeWeight: k === i ? l.baseW + 3 : l.baseW }); })); }
   resize() { /* Google 지도는 자동으로 크기 조정 */ }
+  showMe(lat, lng) {
+    if (!this.me) { const el = document.createElement('div'); el.className = 'me-dot'; el.style.transform = 'translateY(50%)'; this.me = new this.AME({ map: this.map, position: { lat, lng }, content: el, title: '현재 위치', zIndex: 100 }); }
+    else this.me.position = { lat, lng };
+    this.map.panTo({ lat, lng }); if (this.map.getZoom() < 15) this.map.setZoom(15);
+  }
 }
 
 /* ---------------- 렌더링 ---------------- */
@@ -492,6 +545,7 @@ function renderDay() {
       <h2>${day.day}일차 · ${esc(day.title || '')}</h2>
       <div class="date">${p.y}년 ${p.m}월 ${p.d}일 (${p.wd})</div>
       ${stay ? `<div class="stay">${BED}<span>숙소: ${esc(stay.name)}</span></div>` : '<div class="stay"><span>이날은 숙박 없음</span></div>'}
+      <div class="wx" id="wx"></div>
     </div>
     <dl class="summary" id="summary"></dl>
     <p class="summary-note" id="summaryNote"></p>
@@ -505,6 +559,7 @@ function renderDay() {
   updateSummary();
   drawDayOnMap(day, labels);
   resolveRoutes(day);
+  loadWeather(day);
   const tab = $(`#tab${state.dayIdx}`); tab?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
 }
 
@@ -815,6 +870,26 @@ function bindSettings() {
   });
   $('#btnDelKey').addEventListener('click', () => { state.settings.apiKey = ''; saveSettings(); LS.del(KEY.gplaces); location.reload(); });
   $('#btnClearFares').addEventListener('click', () => { if (!confirm('입력한 요금을 모두 지울까요?')) return; state.fares = {}; LS.del(KEY.fares); refreshDayNumbers(); toast('입력한 요금을 지웠습니다'); });
+  $('#btnExport').addEventListener('click', () => {
+    const { apiKey, ...settings } = state.settings; // API 키는 파일에 넣지 않는다
+    const data = { app: 'trip-planner', v: 1, exportedAt: new Date().toISOString(), settings, fares: state.fares, checks: LS.get(KEY.checks, {}) };
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+    a.download = `trip-planner-data-${todayYMD(state.trip.timezone)}.json`; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  });
+  $('#importFile').addEventListener('change', async (e) => {
+    const f = e.target.files?.[0]; if (!f) return;
+    try {
+      const d = JSON.parse(await f.text());
+      if (d.app !== 'trip-planner') throw new Error('형식');
+      if (d.settings) { const { apiKey, ...rest } = d.settings; state.settings = { ...state.settings, ...rest, uber: { ...state.settings.uber, ...(rest.uber || {}) } }; saveSettings(); }
+      if (d.fares) { state.fares = { ...state.fares, ...d.fares }; LS.set(KEY.fares, state.fares); }
+      if (d.checks) LS.set(KEY.checks, { ...LS.get(KEY.checks, {}), ...d.checks });
+      toast('가져왔습니다. 다시 불러옵니다'); setTimeout(() => location.reload(), 800);
+    } catch { toast('이 앱에서 내보낸 파일이 아닙니다'); }
+    e.target.value = '';
+  });
   $('#btnClearCache').addEventListener('click', () => { state.osmLive = {}; LS.del(KEY.osm); state.trLive = {}; LS.del(KEY.transit); LS.del(KEY.gplaces); state.gRouteMem.clear(); toast('캐시를 지웠습니다'); });
 }
 function refreshDayNumbers() {
@@ -849,6 +924,15 @@ function bindUI() {
     LS.set(KEY.fares, state.fares);
     inp.blur(); refreshDayNumbers();
   });
+  $('#btnLocate').addEventListener('click', () => {
+    if (!navigator.geolocation) { toast('이 브라우저는 위치를 지원하지 않습니다'); return; }
+    toast('현재 위치를 찾는 중…', 2000);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => state.view?.showMe(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy || 30),
+      (err) => toast(err.code === 1 ? '위치 권한이 거부되었습니다' : '현재 위치를 찾지 못했습니다'),
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 },
+    );
+  });
   $('#btnMapSize').addEventListener('click', () => {
     const big = $('#app').classList.toggle('map-big'); LS.set(KEY.mapBig, big);
     setTimeout(() => { state.view?.resize(); if (state.dayPoints) state.view?.fit(state.dayPoints); }, 220);
@@ -878,7 +962,8 @@ async function main() {
   document.title = state.trip.title || '여행 동선';
   $('#tripTitle').textContent = state.trip.title || '여행 동선';
   if (LS.get(KEY.mapBig, false)) $('#app').classList.add('map-big');
-  state.dayIdx = dayFromHash() ?? Math.max(-1, Math.min(LS.get(KEY.day, 0), state.trip.days.length - 1));
+  const todayIdx = state.trip.days.findIndex((d) => d.date === todayYMD(state.trip.timezone)); // 여행 중이면 오늘 탭부터
+  state.dayIdx = dayFromHash() ?? (todayIdx >= 0 ? todayIdx : Math.max(-1, Math.min(LS.get(KEY.day, 0), state.trip.days.length - 1)));
   renderTabs(); renderLegend(); bindUI(); bindSettings();
   await startMap();
   selectDay(state.dayIdx);
