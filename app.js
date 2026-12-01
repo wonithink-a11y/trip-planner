@@ -135,9 +135,10 @@ async function routeOSM(seg) {
 
 /* ---------------- 경로: Google ---------------- */
 function loadGoogle(key) {
+  // 키가 틀리거나 리퍼러 제한에 걸리면 Google이 이 함수를 부른다
+  window.gm_authFailure = () => { state.gAuthFailed = true; onGoogleFailure('API 키 인증에 실패했습니다'); };
   if (window.google?.maps?.importLibrary) return Promise.resolve();
   return new Promise((resolve, reject) => {
-    window.gm_authFailure = () => { state.gAuthFailed = true; onGoogleFailure('API 키 인증에 실패했습니다'); };
     /* eslint-disable */
     (g=>{var h,a,k,p="The Google Maps JavaScript API",c="google",l="importLibrary",q="__ib__",m=document,b=window;b=b[c]||(b[c]={});var d=b.maps||(b.maps={}),r=new Set,e=new URLSearchParams,u=()=>h||(h=new Promise(async(f,n)=>{await (a=m.createElement("script"));e.set("libraries",[...r]+"");for(k in g)e.set(k.replace(/[A-Z]/g,t=>"_"+t[0].toLowerCase()),g[k]);e.set("callback",c+".maps."+q);a.src=`https://maps.${c}apis.com/maps/api/js?`+e;d[q]=f;a.onerror=()=>h=n(Error(p+" could not load."));a.nonce=m.querySelector("script[nonce]")?.nonce||"";m.head.append(a)}));d[l]?console.warn(p+" only loads once. Ignoring:",g):d[l]=(f,...n)=>r.add(f)&&u().then(()=>d[l](f,...n))})({ key, v: 'weekly', language: 'ko', region: 'US' });
     /* eslint-enable */
@@ -394,10 +395,10 @@ class LeafletView {
 
 class GoogleView {
   async init(el) {
-    const { Map } = await google.maps.importLibrary('maps');
+    const { Map: GMap } = await google.maps.importLibrary('maps'); // 내장 Map과 이름이 겹치지 않게
     const { AdvancedMarkerElement } = await google.maps.importLibrary('marker');
     this.AME = AdvancedMarkerElement;
-    this.map = new Map(el, { center: { lat: 37.6, lng: -122.2 }, zoom: 9, mapId: 'DEMO_MAP_ID', disableDefaultUI: true, zoomControl: true, gestureHandling: 'greedy', clickableIcons: false });
+    this.map = new GMap(el, { center: { lat: 37.6, lng: -122.2 }, zoom: 9, mapId: 'DEMO_MAP_ID', disableDefaultUI: true, zoomControl: true, gestureHandling: 'greedy', clickableIcons: false });
     this.info = new google.maps.InfoWindow();
     this.segLayers = new Map(); this.markers = new Map();
     return this;
