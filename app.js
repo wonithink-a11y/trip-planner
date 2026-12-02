@@ -10,14 +10,14 @@ const LS = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* 저장 불가 환경 */ } },
   del(k) { try { localStorage.removeItem(k); } catch { /* noop */ } },
 };
-const KEY = { wx: 'tp.weather.v1', checks: 'tp.checks.v1', transit: 'tp.transitRoutes.v1', settings: 'tp.settings.v1', fares: 'tp.fares.v1', osm: 'tp.osmRoutes.v1', gplaces: 'tp.gPlaces.v1', day: 'tp.day.v1', mapBig: 'tp.mapBig.v1', edits: 'tp.edits.v1', lodging: 'tp.lodging.v1', quotes: 'tp.lodgingQuotes.v1' };
-const DEFAULT_SETTINGS = { people: 3, engine: 'auto', apiKey: '', uber: { base: 3, mile: 2, min: 0.4, floor: 10 } };
+const KEY = { wx: 'tp.weather.v1', checks: 'tp.checks.v1', transit: 'tp.transitRoutes.v1', settings: 'tp.settings.v1', fares: 'tp.fares.v1', osm: 'tp.osmRoutes.v1', gplaces: 'tp.gPlaces.v1', day: 'tp.day.v1', mapBig: 'tp.mapBig.v1', edits: 'tp.edits.v1', lodging: 'tp.lodging.v1', quotes: 'tp.lodgingQuotes.v1', fx: 'tp.fx.v1', customLodging: 'tp.customLodging.v1' };
+const DEFAULT_SETTINGS = { people: 3, engine: 'auto', apiKey: '', currency: 'USD', fxManual: null, uber: { base: 3, mile: 2, min: 0.4, floor: 10 } };
 const GPLACE_COORD_TTL = 30 * 864e5; // Google 좌표는 30일까지만 보관 (Place ID는 무기한 허용)
 
 const state = {
   trip: null, geo: {}, osmPre: {}, osmLive: LS.get(KEY.osm, {}), trLive: LS.get(KEY.transit, {}),
   settings: { ...DEFAULT_SETTINGS, ...LS.get(KEY.settings, {}), uber: { ...DEFAULT_SETTINGS.uber, ...(LS.get(KEY.settings, {}).uber || {}) } },
-  fares: LS.get(KEY.fares, {}),
+  fares: LS.get(KEY.fares, {}), fx: LS.get(KEY.fx, null), customLodging: LS.get(KEY.customLodging, {}),
   dayIdx: 0, engine: 'osm', view: null, segs: [], token: 0,
   gRouteMem: new Map(), gPlaceCoords: {},
   baseDays: {}, edits: { days: {}, places: {} }, editing: false,
@@ -35,7 +35,14 @@ function fmtDur(sec) {
   return `${Math.floor(m / 60)}시간${m % 60 ? ` ${m % 60}분` : ''}`;
 }
 function fmtDist(m) { if (m == null) return '—'; return m < 1000 ? `${Math.round(m / 10) * 10}m` : `${(m / 1000).toFixed(m < 10000 ? 1 : 0)}km`; }
-const fmtUSD = (n) => (n == null ? '—' : `$${n % 1 ? n.toFixed(2) : n}`);
+/** 달러 금액을 표시 통화(설정: USD 또는 KRW)로. 원화는 100원 단위 */
+function fmtUSD(n) {
+  if (n == null) return '—';
+  const rate = fxRate();
+  if (state.settings.currency === 'KRW' && rate) return `₩${(Math.round((n * rate) / 100) * 100).toLocaleString('ko-KR')}`;
+  return `$${n % 1 ? n.toFixed(2) : n}`;
+}
+const fxRate = () => state.settings.fxManual || state.fx?.rate || null;
 const round2 = (n) => Math.round(n * 100) / 100;
 const r5 = (n) => Math.round(n * 1e5) / 1e5;
 
@@ -502,6 +509,17 @@ class LeafletView {
     } else { this.me.setLatLng([lat, lng]); this.meAcc.setLatLng([lat, lng]).setRadius(acc); }
     this.map.setView([lat, lng], Math.max(this.map.getZoom(), 15));
   }
+  /** 숙소 위치 고르기: 다음 한 번의 클릭(휴대폰은 탭) 위치를 넘긴다 */
+  pickOnce(cb) {
+    this.cancelPick();
+    this.map.getContainer().classList.add('picking');
+    this.pickHandler = (e) => { this.cancelPick(); cb(e.latlng.lat, e.latlng.lng); };
+    this.map.once('click', this.pickHandler);
+  }
+  cancelPick() {
+    if (this.pickHandler) this.map.off('click', this.pickHandler);
+    this.pickHandler = null; this.map.getContainer().classList.remove('picking');
+  }
 }
 
 class GoogleView {
@@ -552,6 +570,11 @@ class GoogleView {
     else this.me.position = { lat, lng };
     this.map.panTo({ lat, lng }); if (this.map.getZoom() < 15) this.map.setZoom(15);
   }
+  pickOnce(cb) {
+    this.cancelPick();
+    this.pickL = google.maps.event.addListenerOnce(this.map, 'click', (e) => { this.pickL = null; cb(e.latLng.lat(), e.latLng.lng()); });
+  }
+  cancelPick() { if (this.pickL) google.maps.event.removeListener(this.pickL); this.pickL = null; }
 }
 
 /* ---------------- 렌더링 ---------------- */
@@ -570,7 +593,7 @@ function feeText(p) {
   if (p.feeUSD === null) return '<span>입장료 미확인</span>';
   if (p.feeUSD === 0) return '<span>무료</span>';
   const n = state.settings.people;
-  return `<span class="num">입장료 $${p.feeUSD} × ${n}명 = ${fmtUSD(round2(p.feeUSD * n))}</span>`;
+  return `<span class="num">입장료 ${fmtUSD(p.feeUSD)} × ${n}명 = ${fmtUSD(round2(p.feeUSD * n))}</span>`;
 }
 function stopMetaHTML(pl) {
   return `${feeText(pl)}<a class="quiet-link" href="${mapsSearchURL(pl)}" target="_blank" rel="noopener">지도${icon('ext', 12)}</a>`;
@@ -788,7 +811,7 @@ function drawDayOnMap(day, labels) {
   groups.forEach((g) => {
     const pl = placeOf(g.id);
     g.label = g.hotel ? 'H' : g.labels.join('·');
-    g.popup = `<b>${esc(pl.name)}</b>${g.times.length ? `<br>${g.times.map(esc).join(', ')}` : ''}${'feeUSD' in pl ? `<br>${pl.feeUSD == null ? '입장료 미확인' : pl.feeUSD === 0 ? '무료' : `입장료 $${pl.feeUSD}`}` : ''}`;
+    g.popup = `<b>${esc(pl.name)}</b>${g.times.length ? `<br>${g.times.map(esc).join(', ')}` : ''}${'feeUSD' in pl ? `<br>${pl.feeUSD == null ? '입장료 미확인' : pl.feeUSD === 0 ? '무료' : `입장료 ${fmtUSD(pl.feeUSD)}`}` : ''}`;
     v.addMarker(g); pts.push([g.lat, g.lng]);
   });
   state.dayPoints = pts;
@@ -837,6 +860,7 @@ function focusSeg(i, fitMap = true) {
 }
 
 function selectDay(idx) {
+  if (pickSlot) cancelMapPick();
   state.dayIdx = Math.max(-1, Math.min(state.trip.days.length - 1, idx));
   LS.set(KEY.day, state.dayIdx);
   history.replaceState(null, '', state.dayIdx < 0 ? '#all' : `#d${state.trip.days[state.dayIdx].day}`);
@@ -859,6 +883,7 @@ function loadEdits() {
   const e = LS.get(KEY.edits, null);
   state.edits = { days: e?.days || {}, places: e?.places || {} };
   Object.entries(state.edits.places).forEach(([id, p]) => { if (!state.trip.places[id]) state.trip.places[id] = p; });
+  mergeCustomLodging();
   buildDays();
 }
 
@@ -893,10 +918,22 @@ function applyLodgingPlaces() {
 const currentChoices = () => Object.fromEntries(lodgingSlots().map(([slot]) => [slot, lodgingChoice(slot)]));
 /** 숙소 선택(choices)에 맞는 그날 기본 일정. 선택지에 따로 짠 일정이 있으면 그것을 쓰고,
  *  기본 숙소가 아닌 숙소에 닿는 구간은 거리에 맞춰 이동수단을 고친다(먼 도보 → 우버, 가까운 우버·대중교통 → 도보) */
+/** 직접 고른 숙소는 가장 가까운 기본 숙소 선택지의 일정을 바탕으로 쓴다(예: 팰로앨토에 고르면 팰로앨토 일정) */
+function templateOption(slot, key) {
+  const L = state.trip.lodging[slot], o = L.options[key];
+  if (!o?.custom) return key;
+  let best = L.default, bestM = Infinity;
+  Object.entries(L.options).forEach(([k, x]) => {
+    if (x.custom) return;
+    const m = distM(o.place, x.place);
+    if (m < bestM) { bestM = m; best = k; }
+  });
+  return best;
+}
 function baseDayFor(d0, choices) {
   let d = clone(d0);
   daySlots(d.day).forEach((slot) => {
-    const v = state.trip.lodging[slot].options[choices[slot]].days?.[d.day];
+    const v = state.trip.lodging[slot].options[templateOption(slot, choices[slot])]?.days?.[d.day];
     if (v) d = { ...d, ...clone(v) };
   });
   const moved = new Set(daySlots(d.day).filter((slot) => choices[slot] !== state.trip.lodging[slot].default));
@@ -935,12 +972,116 @@ function setLodging(slot, key) {
   toast(`${L.options[key].title}(으)로 바꾸고 그 숙소에 맞춰 일정을 다시 짰어요`);
   selectDay(state.dayIdx);
 }
+/** 인원별 1박 요금. trip.json의 nightlyUSD는 {"2": 요금, "3": 요금}. 1명은 2명 요금, 모르는 인원은 null */
+function nightlyFor(o, people = state.settings.people) {
+  const n = o?.nightlyUSD; if (n == null) return null;
+  if (typeof n === 'number') return n;
+  if (n[people] != null) return n[people];
+  if (people <= 2) return n[2] ?? n[3] ?? null; // 2명 요금을 못 찾았으면 3명 요금(보통 같거나 더 비쌈)으로
+  return null;
+}
+/** 지금 인원 요금이 없어 다른 인원 요금을 쓰는 중인지 */
+const nightlyApprox = (o, people = state.settings.people) => typeof o?.nightlyUSD === 'object' && o.nightlyUSD != null && o.nightlyUSD[people] == null && nightlyFor(o, people) != null;
+const quoteKey = (slot, key) => `${slot}:${key}:${state.settings.people}`;
+/* ---------------- 직접 고른 숙소: 지도에서 위치를 누르거나 이름으로 검색 ---------------- */
+function mergeCustomLodging() {
+  lodgingSlots().forEach(([slot, L]) => {
+    Object.keys(L.options).forEach((k) => { if (L.options[k].custom) delete L.options[k]; });
+    Object.entries(state.customLodging[slot] || {}).forEach(([k, o]) => { L.options[k] = { ...o, custom: true }; });
+  });
+}
+function saveCustomLodging() { LS.set(KEY.customLodging, state.customLodging); mergeCustomLodging(); }
+function addCustomLodging(slot, { name, query, lat, lng, p2, p3, rating }) {
+  const L = state.trip.lodging[slot], def = L.options[L.default];
+  const key = `c${Date.now().toString(36)}`;
+  const nightly = {}; if (p2 != null) nightly[2] = p2; if (p3 != null) nightly[3] = p3;
+  (state.customLodging[slot] ||= {})[key] = {
+    title: '직접 고른 숙소',
+    place: { name: name || '고른 위치', query: query || `${r5(lat)},${r5(lng)}`, lat: r5(lat), lng: r5(lng), area: def.place.area },
+    nightlyUSD: Object.keys(nightly).length ? nightly : null, rating: rating ?? null, reviews: null,
+    taxRate: def.taxRate, perks: '', summary: '직접 고른 숙소예요. 숙소에 닿는 구간은 거리에 맞춰 도보·우버가 바뀌어요.',
+  };
+  saveCustomLodging();
+  state.lodgingSel[slot] = key; LS.set(KEY.lodging, state.lodgingSel);
+  buildDays(); rerender();
+  toast(`${name || '고른 위치'}을(를) ${L.label} 숙소로 정하고 일정을 다시 짰어요`);
+}
+function updateCustomLodging(slot, key, field, value) {
+  const o = state.customLodging[slot]?.[key]; if (!o) return;
+  if (field === 'rating') o.rating = value;
+  else { o.nightlyUSD = { ...(o.nightlyUSD || {}) }; if (value == null) delete o.nightlyUSD[field]; else o.nightlyUSD[field] = value; }
+  saveCustomLodging(); rerender();
+}
+function deleteCustomLodging(slot, key) {
+  if (!state.customLodging[slot]?.[key]) return;
+  delete state.customLodging[slot][key]; saveCustomLodging();
+  if (state.lodgingSel[slot] === key) { delete state.lodgingSel[slot]; LS.set(KEY.lodging, state.lodgingSel); }
+  buildDays(); rerender(); toast('직접 고른 숙소를 지웠어요');
+}
+
+let pickSlot = null;
+function startMapPick(slot) {
+  if (!state.view?.pickOnce) { toast('지도를 불러오지 못해 위치를 고를 수 없어요'); return; }
+  pickSlot = slot;
+  const wrap = $('#mapWrap');
+  if (!$('#mapPick')) wrap.insertAdjacentHTML('beforeend', '<div class="map-pick" id="mapPick"><span></span><button type="button" class="btn-ghost sm" id="btnPickCancel">취소</button></div>');
+  $('#mapPick span').textContent = `${state.trip.lodging[slot].label} 숙소 위치를 지도에서 누르세요`;
+  $('#btnPickCancel').onclick = cancelMapPick;
+  if ($('#app').classList.contains('map-big') === false) wrap.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  state.view.pickOnce(async (lat, lng) => {
+    $('#mapPick')?.remove();
+    let name = '', query = '';
+    try { // 고른 자리의 건물 이름(있으면)
+      const r = await (await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&accept-language=ko,en&lat=${lat}&lon=${lng}`)).json();
+      name = r.name || ''; query = r.display_name || '';
+    } catch (e) { console.warn(e); }
+    openHotelDialog(slot, { name, query, lat, lng });
+  });
+}
+function cancelMapPick() { state.view?.cancelPick?.(); $('#mapPick')?.remove(); pickSlot = null; }
+
+function openHotelDialog(slot, place) {
+  const d = $('#hotelDlg'), f = $('#hotelForm');
+  f.reset();
+  f.hname.value = place.name || '';
+  $('#hotelWhere').textContent = place.query || `${r5(place.lat)}, ${r5(place.lng)}`;
+  $('#hotelSlot').textContent = state.trip.lodging[slot].label;
+  d.dataset.slot = slot; d._place = place;
+  d.showModal();
+}
+function bindHotelDialog() {
+  const d = $('#hotelDlg'), f = $('#hotelForm');
+  const num = (v) => { const x = parseFloat(String(v).replace(/[$,\s]/g, '')); return Number.isFinite(x) && x >= 0 ? x : null; };
+  $('#btnHotelSave').addEventListener('click', () => {
+    const place = d._place; if (!place) return;
+    addCustomLodging(d.dataset.slot, { name: f.hname.value.trim() || place.name, query: place.query, lat: place.lat, lng: place.lng, p2: num(f.hp2.value), p3: num(f.hp3.value), rating: num(f.hrating.value) });
+    d.close();
+  });
+}
+let hotelSearchAt = 0;
+async function searchHotels(slot, q) {
+  const ul = $(`[data-hotel-results="${slot}"]`); if (!ul || !q.trim()) return;
+  if (Date.now() - hotelSearchAt < 1100) { toast('잠시 후 다시 검색해 주세요'); return; } // Nominatim 이용 정책: 초당 1회 이하
+  hotelSearchAt = Date.now();
+  ul.innerHTML = '<li class="muted">찾는 중…</li>';
+  try {
+    const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&accept-language=ko,en&viewbox=-123.2,38.2,-121.5,37.0&bounded=1&q=${encodeURIComponent(q.trim())}`;
+    const res = await fetch(url); if (!res.ok) throw new Error(`Nominatim ${res.status}`);
+    const list = await res.json();
+    state.hotelHits = list;
+    ul.innerHTML = list.length
+      ? list.map((r, k) => `<li><div><b>${esc(r.name || r.display_name.split(',')[0])}</b><span>${esc(r.display_name)}</span></div><button type="button" class="btn-ghost sm" data-hotel-pick="${esc(slot)}:${k}">이 숙소</button></li>`).join('')
+      : '<li class="muted">찾지 못했어요. 영어 이름이나 주소로 다시 찾거나, 지도에서 위치를 골라 주세요.</li>';
+  } catch (e) { console.warn(e); ul.innerHTML = '<li class="caution-text">검색하지 못했어요. 잠시 후 다시 해 보거나 지도에서 위치를 골라 주세요.</li>'; }
+}
+
 function lodgingCost(slot, key) {
   const L = state.trip.lodging[slot], o = L.options[key];
-  const q = state.quotes[`${slot}:${key}`];
+  const q = state.quotes[quoteKey(slot, key)];
   if (q != null) return { total: q, src: 'quote' };
-  if (o.nightlyUSD == null) return { total: null, src: null };
-  return { total: Math.round(o.nightlyUSD * L.nights * (1 + (o.taxRate || 0))), src: 'estimate' };
+  const n = nightlyFor(o);
+  if (n == null) return { total: null, src: null };
+  return { total: Math.round(n * L.nights * (1 + (o.taxRate || 0))), src: 'estimate' };
 }
 function hotelLinks(name, query, L) {
   const q = encodeURIComponent(query || name);
@@ -987,7 +1128,7 @@ function daysOfSlot(slot) {
 function lodgingPickHTML(day) {
   return daySlots(day.day).map((slot) => {
     const L = state.trip.lodging[slot]; const cur = lodgingChoice(slot);
-    return `<label class="lodging-pick">${esc(L.label)} 숙소<select data-lodging="${esc(slot)}">${Object.entries(L.options).map(([k, o]) => `<option value="${esc(k)}"${k === cur ? ' selected' : ''}>${esc(o.title)}${o.nightlyUSD != null ? ` · 1박 $${o.nightlyUSD}` : ''}</option>`).join('')}</select></label>`;
+    return `<label class="lodging-pick">${esc(L.label)} 숙소<select data-lodging="${esc(slot)}">${Object.entries(L.options).map(([k, o]) => `<option value="${esc(k)}"${k === cur ? ' selected' : ''}>${esc(o.title)}${nightlyFor(o) != null ? ` · 1박 ${fmtUSD(nightlyFor(o))}` : ''}</option>`).join('')}</select></label>`;
   }).join('');
 }
 function lodgingCompareHTML() {
@@ -996,26 +1137,38 @@ function lodgingCompareHTML() {
     const ci = dateParts(L.checkin), co = dateParts(L.checkout);
     const cards = Object.entries(L.options).map(([k, o]) => {
       const c = lodgingCost(slot, k);
-      const q = state.quotes[`${slot}:${k}`];
-      const alts = (o.alts || []).map((a) => `<li><b>${esc(a.name)}</b> <span class="num">1박 $${a.nightlyUSD}</span> · ★${a.rating.toFixed(1)} (${a.reviews})${a.note ? ` · ${esc(a.note)}` : ''}<div class="links">${hotelLinks(a.name, `${a.name}, ${o.place.area || ''} CA`, L)}</div></li>`).join('');
+      const q = state.quotes[quoteKey(slot, k)];
+      const alts = (o.alts || []).map((a) => `<li><b>${esc(a.name)}</b> <span class="num">1박 ${nightlyFor(a) != null ? fmtUSD(nightlyFor(a)) : '미확인'}${nightlyApprox(a) ? '(3명 요금)' : ''}</span> · ★${a.rating.toFixed(1)} (${a.reviews})${a.note ? ` · ${esc(a.note)}` : ''}<div class="links">${hotelLinks(a.name, `${a.name}, ${o.place.area || ''} CA`, L)}</div></li>`).join('');
       return `<article class="lodge${k === cur ? ' on' : ''}">
         <div class="lodge-head"><div><b>${esc(o.title)}</b><span>${esc(o.place.name)}</span></div>
           ${k === cur ? '<span class="lodge-badge">지금 일정</span>' : `<button type="button" class="btn-ghost sm" data-lodging-set="${esc(slot)}:${esc(k)}">이 숙소로 일정 보기</button>`}</div>
         <dl class="lodge-nums">
-          <div><dt>1박</dt><dd class="num">${o.nightlyUSD != null ? `$${o.nightlyUSD}` : '미확인'}</dd></div>
-          <div><dt>평점</dt><dd class="num">★${o.rating != null ? o.rating.toFixed(1) : '—'} <small>(${o.reviews ?? 0})</small></dd></div>
-          <div><dt>${L.nights}박${c.src === 'quote' ? ' 견적' : '+세금'}</dt><dd class="num">${c.total != null ? `${c.src === 'estimate' ? '약 ' : ''}$${c.total}` : '—'}</dd></div>
+          <div><dt>1박 ${state.settings.people}명</dt><dd class="num">${nightlyFor(o) != null ? fmtUSD(nightlyFor(o)) : (state.settings.people > 3 ? '방 2개 필요할 수 있음' : '미확인')}${nightlyApprox(o) ? ' <small>3명 요금</small>' : ''}</dd></div>
+          <div><dt>평점</dt><dd class="num">★${o.rating != null ? o.rating.toFixed(1) : '—'}${o.reviews != null ? ` <small>(${o.reviews})</small>` : ''}</dd></div>
+          <div><dt>${L.nights}박${c.src === 'quote' ? ' 견적' : '+세금'}</dt><dd class="num">${c.total != null ? `${c.src === 'estimate' ? '약 ' : ''}${fmtUSD(c.total)}` : '—'}</dd></div>
           <div><dt>우버(추정)</dt><dd class="num" data-opt-uber="${esc(slot)}:${esc(k)}">…</dd></div>
           <div><dt>합계</dt><dd class="num" data-opt-total="${esc(slot)}:${esc(k)}">…</dd></div>
         </dl>
-        <p class="lodge-note">${esc(o.summary || '')}${o.perks ? `<br>${esc(o.perks)}` : ''}</p>
+        <p class="lodge-note">${esc(o.summary || '')}${o.custom ? ` 가장 가까운 "${esc(L.options[templateOption(slot, k)].title)}" 일정을 바탕으로 짰어요.` : ''}${o.perks ? `<br>${esc(o.perks)}` : ''}</p>
         <div class="links">${hotelLinks(o.place.name, o.place.query, L)}</div>
-        <label class="fare quote">실제 견적(${L.nights}박 총액, 세금 포함) $<input inputmode="decimal" data-quote="${esc(slot)}:${esc(k)}" value="${q ?? ''}" placeholder="${c.src === 'estimate' ? c.total : ''}"></label>
+        ${o.custom ? `<div class="cprice">
+          <label>1박 2명 $<input inputmode="decimal" data-cprice="${esc(slot)}:${esc(k)}:2" value="${o.nightlyUSD?.[2] ?? ''}"></label>
+          <label>1박 3명 $<input inputmode="decimal" data-cprice="${esc(slot)}:${esc(k)}:3" value="${o.nightlyUSD?.[3] ?? ''}"></label>
+          <label>평점<input inputmode="decimal" data-cprice="${esc(slot)}:${esc(k)}:rating" value="${o.rating ?? ''}" placeholder="4.3"></label>
+          <button type="button" class="btn-ghost sm danger" data-lodging-del="${esc(slot)}:${esc(k)}">지우기</button></div>` : ''}
+        <label class="fare quote">실제 견적(${state.settings.people}명, ${L.nights}박 총액, 세금 포함) $<input inputmode="decimal" data-quote="${esc(quoteKey(slot, k))}" value="${q ?? ''}" placeholder="${c.src === 'estimate' ? c.total : ''}"></label>
         ${alts ? `<details><summary>같은 지역 다른 후보</summary><ul class="alts">${alts}</ul></details>` : ''}
       </article>`;
     }).join('');
     return `<section class="lodging" aria-label="숙소 비교"><h3>숙소 비교: ${esc(L.label)} <small>${ci.m}/${ci.d}~${co.m}/${co.d}, ${L.guests}명</small></h3>
       <div class="lodge-list">${cards}</div>
+      <div class="lodge-add">
+        <b>다른 숙소 직접 고르기</b>
+        <p class="hint">지도에서 위치를 누르거나 호텔 이름으로 찾으면 선택지에 더해지고, 그 숙소에 맞춰 일정이 바뀌어요. 요금은 숙소 앱에서 본 값을 넣어 주세요.</p>
+        <div class="row wrap"><button type="button" class="btn-ghost sm" data-pick-map="${esc(slot)}">지도에서 위치 고르기</button></div>
+        <form class="row" data-hotel-search="${esc(slot)}"><input type="text" placeholder="호텔 이름 (예: Hotel Nikko)" aria-label="호텔 이름" enterkeyhint="search"><button type="submit" class="btn-ghost">검색</button></form>
+        <ul class="search-results" data-hotel-results="${esc(slot)}"></ul>
+      </div>
       <p class="hint">${esc(L.priceNote || '')}. 세금은 지역 세율로 더한 추정이에요. 우버는 앱의 가정 단가로, 이 숙소에 묵는 날(${daysOfSlot(slot)})의 기본 일정만 계산했어요. 숙소를 바꾸면 그 숙소에 맞춰 일정과 이동수단이 바뀌고, 편집한 내용은 숙소별로 따로 저장돼요.</p></section>`;
   }).join('');
 }
@@ -1025,8 +1178,8 @@ function updateLodgingNums() {
     if (state.optUber[id] == null) { try { state.optUber[id] = await optionUber(slot, k); } catch (e) { console.warn(e); return; } }
     const u = $(`[data-opt-uber="${id}"]`), t = $(`[data-opt-total="${id}"]`); if (!u || !t) return;
     const c = lodgingCost(slot, k);
-    u.textContent = `$${state.optUber[id]}`;
-    t.textContent = c.total != null ? `약 $${c.total + state.optUber[id]}` : '—';
+    u.textContent = fmtUSD(state.optUber[id]);
+    t.textContent = c.total != null ? `약 ${fmtUSD(c.total + state.optUber[id])}` : '—';
   }));
 }
 function saveEdits() { LS.set(KEY.edits, state.edits); }
@@ -1366,12 +1519,44 @@ function renderBadge() {
   $('#engineBadge').textContent = state.engine === 'google' ? 'Google 지도' : state.engine === 'osm' ? (state.settings.apiKey && state.settings.engine === 'auto' ? '무료 지도(Google 연결 실패)' : '무료 지도') : '지도 없음';
 }
 
+/* ---------------- 환율(Frankfurter, 유럽중앙은행 기준, 키 없음)·빠른 전환 ---------------- */
+const FX_TTL = 12 * 36e5;
+async function loadFx() {
+  if (state.fx && Date.now() - state.fx.t < FX_TTL) return;
+  try {
+    const j = await (await fetch('https://api.frankfurter.dev/v1/latest?base=USD&symbols=KRW')).json();
+    const rate = j?.rates?.KRW; if (!rate) throw new Error('KRW 없음');
+    state.fx = { rate, date: j.date, t: Date.now() }; LS.set(KEY.fx, state.fx);
+    if (state.settings.currency === 'KRW') rerender();
+  } catch (e) { console.warn('환율 실패', e); }
+}
+function rerender() { const keep = $('#day').scrollTop; selectDay(state.dayIdx); $('#day').scrollTop = keep; }
+function renderQuick() {
+  document.querySelectorAll('[data-people]').forEach((b) => b.setAttribute('aria-pressed', String(+b.dataset.people === state.settings.people)));
+  document.querySelectorAll('[data-cur]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.cur === (state.settings.currency || 'USD'))));
+}
+function setPeople(n) {
+  state.settings.people = Math.max(1, Math.min(20, n)); saveSettings();
+  $('#peopleOut').textContent = state.settings.people; renderQuick(); rerender();
+}
+function setCurrency(c) {
+  if (c === 'KRW' && !fxRate()) { toast('환율을 아직 불러오지 못했어요. 설정에서 직접 입력할 수 있어요'); loadFx(); return; }
+  state.settings.currency = c; saveSettings(); renderQuick(); rerender();
+}
+function fxInfoText() {
+  const auto = state.fx ? `자동 환율 1달러 = ${Math.round(state.fx.rate).toLocaleString('ko-KR')}원(${state.fx.date}, 유럽중앙은행 기준, Frankfurter).` : '자동 환율을 아직 불러오지 못했어요.';
+  return `${auto} 직접 입력하면 그 값을 써요. 카드 결제는 해외 결제 수수료로 1~2% 더 나올 수 있어요.`;
+}
+
 /* ---------------- 설정 ---------------- */
 function openSettings() {
   const f = $('#settingsForm'); const s = state.settings;
   $('#peopleOut').textContent = s.people;
   f.engine.value = s.engine;
   $('#apiKey').value = s.apiKey || '';
+  f.currency.value = s.currency || 'USD';
+  f.fx_manual.value = s.fxManual || ''; f.fx_manual.placeholder = state.fx ? String(Math.round(state.fx.rate)) : '';
+  $('#fxInfo').textContent = fxInfoText();
   f.ub_base.value = s.uber.base; f.ub_mile.value = s.uber.mile; f.ub_min.value = s.uber.min; f.ub_floor.value = s.uber.floor;
   $('#settings').showModal();
 }
@@ -1380,11 +1565,17 @@ function bindSettings() {
   $('#btnSettings').addEventListener('click', openSettings);
   f.querySelectorAll('[data-step]').forEach((b) => b.addEventListener('click', () => {
     state.settings.people = Math.max(1, Math.min(20, state.settings.people + +b.dataset.step));
-    $('#peopleOut').textContent = state.settings.people; saveSettings(); refreshDayNumbers();
+    $('#peopleOut').textContent = state.settings.people; saveSettings(); renderQuick(); rerender();
   }));
   f.querySelectorAll('input[name="engine"]').forEach((r) => r.addEventListener('change', () => {
     state.settings.engine = f.engine.value; saveSettings(); toast('지도 설정을 적용하려고 다시 불러와요'); setTimeout(() => location.reload(), 700);
   }));
+  f.querySelectorAll('input[name="currency"]').forEach((r) => r.addEventListener('change', () => { setCurrency(f.currency.value); f.currency.value = state.settings.currency; }));
+  f.fx_manual.addEventListener('change', () => {
+    const v = parseFloat(f.fx_manual.value);
+    state.settings.fxManual = Number.isFinite(v) && v > 0 ? v : null; saveSettings(); rerender();
+    toast(state.settings.fxManual ? `환율 1달러 = ${state.settings.fxManual}원으로 계산해요` : '자동 환율로 계산해요');
+  });
   ['ub_base', 'ub_mile', 'ub_min', 'ub_floor'].forEach((n) => f[n].addEventListener('change', () => {
     const v = parseFloat(f[n].value); if (!Number.isFinite(v) || v < 0) return;
     state.settings.uber[{ ub_base: 'base', ub_mile: 'mile', ub_min: 'min', ub_floor: 'floor' }[n]] = v; saveSettings(); refreshDayNumbers();
@@ -1399,7 +1590,7 @@ function bindSettings() {
   $('#btnClearFares').addEventListener('click', () => { if (!confirm('입력한 요금을 모두 지울까요?')) return; state.fares = {}; LS.del(KEY.fares); refreshDayNumbers(); toast('입력한 요금을 지웠어요'); });
   $('#btnExport').addEventListener('click', () => {
     const { apiKey, ...settings } = state.settings; // API 키는 파일에 넣지 않는다
-    const data = { app: 'trip-planner', v: 2, exportedAt: new Date().toISOString(), settings, fares: state.fares, checks: LS.get(KEY.checks, {}), edits: state.edits, lodging: state.lodgingSel, quotes: state.quotes };
+    const data = { app: 'trip-planner', v: 2, exportedAt: new Date().toISOString(), settings, fares: state.fares, checks: LS.get(KEY.checks, {}), edits: state.edits, lodging: state.lodgingSel, quotes: state.quotes, customLodging: state.customLodging };
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
     a.download = `trip-planner-data-${todayYMD(state.trip.timezone)}.json`; a.click();
@@ -1414,6 +1605,7 @@ function bindSettings() {
       if (d.fares) { state.fares = { ...state.fares, ...d.fares }; LS.set(KEY.fares, state.fares); }
       if (d.checks) LS.set(KEY.checks, { ...LS.get(KEY.checks, {}), ...d.checks });
       if (d.lodging) LS.set(KEY.lodging, { ...state.lodgingSel, ...d.lodging });
+      if (d.customLodging) LS.set(KEY.customLodging, { ...state.customLodging, ...d.customLodging });
       if (d.quotes) LS.set(KEY.quotes, { ...state.quotes, ...d.quotes });
       if (d.edits) LS.set(KEY.edits, { days: { ...state.edits.days, ...(d.edits.days || {}) }, places: { ...state.edits.places, ...(d.edits.places || {}) } });
       toast('가져왔어요. 다시 불러올게요'); setTimeout(() => location.reload(), 800);
@@ -1445,6 +1637,14 @@ function bindUI() {
   });
   $('#day').addEventListener('click', (e) => {
     const row = e.target.closest('.ov tr[data-idx]'); if (row) { selectDay(+row.dataset.idx); return; }
+    const pm = e.target.closest('[data-pick-map]'); if (pm) { startMapPick(pm.dataset.pickMap); return; }
+    const hp = e.target.closest('[data-hotel-pick]');
+    if (hp) {
+      const [slot, k] = hp.dataset.hotelPick.split(':'); const r = state.hotelHits?.[+k]; if (!r) return;
+      openHotelDialog(slot, { name: r.name || r.display_name.split(',')[0], query: r.display_name, lat: +r.lat, lng: +r.lon }); return;
+    }
+    const ld = e.target.closest('[data-lodging-del]');
+    if (ld) { const [slot, k] = ld.dataset.lodgingDel.split(':'); if (confirm('직접 고른 숙소를 지울까요?')) deleteCustomLodging(slot, k); return; }
     const ls = e.target.closest('[data-lodging-set]');
     if (ls) { const [slot, k] = ls.dataset.lodgingSet.split(':'); setLodging(slot, k); return; }
     const act = e.target.closest('[data-act]');
@@ -1458,10 +1658,20 @@ function bindUI() {
     const sc = e.target.closest('[data-seg-card]'); if (sc) focusSeg(+sc.dataset.segCard);
   });
   $('#day').addEventListener('keydown', (e) => { const row = e.target.closest('.ov tr[data-idx]'); if (row && e.key === 'Enter') selectDay(+row.dataset.idx); });
-  $('#day').addEventListener('submit', (e) => { if (e.target.id === 'placeSearch') { e.preventDefault(); searchPlaces($('#placeQ').value); } });
+  $('#day').addEventListener('submit', (e) => {
+    if (e.target.id === 'placeSearch') { e.preventDefault(); searchPlaces($('#placeQ').value); return; }
+    const hs = e.target.closest('[data-hotel-search]'); if (hs) { e.preventDefault(); searchHotels(hs.dataset.hotelSearch, hs.querySelector('input').value); }
+  });
   $('#day').addEventListener('change', (e) => {
     const edit = e.target.closest('[data-edit]'); if (edit) { onEditChange(edit); return; }
     const lp = e.target.closest('[data-lodging]'); if (lp) { setLodging(lp.dataset.lodging, lp.value); return; }
+    const cp = e.target.closest('[data-cprice]');
+    if (cp) {
+      const [slot, k, field] = cp.dataset.cprice.split(':');
+      const raw = cp.value.trim().replace(/[$,\s]/g, ''); const v = raw === '' ? null : parseFloat(raw);
+      if (v != null && (!Number.isFinite(v) || v < 0)) { toast('숫자로 입력해 주세요'); return; }
+      updateCustomLodging(slot, k, field, v); return;
+    }
     const qi = e.target.closest('[data-quote]');
     if (qi) {
       const raw = qi.value.trim().replace(/[$,\s]/g, '');
@@ -1477,6 +1687,10 @@ function bindUI() {
     else { const v = parseFloat(raw); if (!Number.isFinite(v) || v < 0) { toast('숫자로 입력해 주세요'); return; } state.fares[inp.dataset.fare] = v; }
     LS.set(KEY.fares, state.fares);
     inp.blur(); refreshDayNumbers();
+  });
+  document.querySelector('.quick')?.addEventListener('click', (e) => {
+    const pb = e.target.closest('[data-people]'); if (pb) { setPeople(+pb.dataset.people); return; }
+    const cb = e.target.closest('[data-cur]'); if (cb) setCurrency(cb.dataset.cur);
   });
   $('#btnLocate').addEventListener('click', () => {
     if (!navigator.geolocation) { toast('이 브라우저는 위치를 지원하지 않아요'); return; }
@@ -1519,7 +1733,7 @@ async function main() {
   if (LS.get(KEY.mapBig, false)) $('#app').classList.add('map-big');
   const todayIdx = state.trip.days.findIndex((d) => d.date === todayYMD(state.trip.timezone)); // 여행 중이면 오늘 탭부터
   state.dayIdx = dayFromHash() ?? (todayIdx >= 0 ? todayIdx : Math.max(-1, Math.min(LS.get(KEY.day, 0), state.trip.days.length - 1)));
-  renderTabs(); renderLegend(); bindUI(); bindSettings();
+  renderTabs(); renderLegend(); bindUI(); bindSettings(); bindHotelDialog(); renderQuick(); loadFx();
   await startMap();
   selectDay(state.dayIdx);
 }

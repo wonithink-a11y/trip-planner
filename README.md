@@ -22,6 +22,8 @@
 - **숙소 고르기**: 일차 화면의 숙소 선택에서 실리콘밸리 2박(산호세·팰로앨토·마운틴뷰)과 SF 5박(유니언 스퀘어·피셔맨스 워프·엠바카데로)을 고르면 그 숙소에 맞춰 일정이 바뀌고 경로·시간·합계를 다시 계산합니다. 선택지에 따로 짠 일정이 없는 날은 숙소에 닿는 구간만 거리에 맞춰 바꿉니다(직선 1.3km 넘는 도보 → 우버, 1.2km 안 우버·0.8km 안 대중교통 → 도보). 편집한 일정은 숙소 조합별로 따로 저장됩니다.
   - 전체 탭 **숙소 비교**: 1박 요금, Google 평점, 2박+세금 추정, 우버 추정, 합계와 평점·가격 바로가기(Google 지도, Booking.com 날짜·인원 입력됨, Tripadvisor). 실제 견적을 넣으면 그 값으로 계산합니다.
   - 전체 탭 **요금 말고 더 드는 돈**: 숙박세, 보증금, 팁, 판매세 등
+- **인원·통화 빠른 전환**: 위쪽의 `2명 | 3명`, `$ | ₩`. 숙소 요금은 인원별 요금(2명·3명)으로 바뀌고, 입장료·대중교통은 인원수만큼 곱합니다. 원화는 Frankfurter(유럽중앙은행 기준) 환율로 바꾸며, 설정에서 환율을 직접 넣을 수 있습니다.
+- **숙소 직접 고르기**: 전체 탭 숙소 비교의 "지도에서 위치 고르기"나 호텔 이름 검색으로 숙소를 정하면 선택지에 더해집니다. 1박 요금(2명·3명)과 평점을 넣으면 비교·합계에 들어가고, 일정은 가장 가까운 기본 숙소의 일정을 바탕으로 숙소에 닿는 구간만 거리에 맞춰 바뀝니다.
 - **날씨**: 여행일이 16일 안으로 들어오면 그날 예보(Open-Meteo)를 보여주고, 그 전에는 2월 평균 기온 안내를 보여줍니다.
 - **현재 위치**: 지도 오른쪽의 ◎ 버튼을 누르면 내 위치를 표시합니다.
 - **홈 화면에 추가(PWA)**: 앱처럼 실행되고, 한 번 본 일정·경로·지도 타일은 데이터가 약해도 보입니다.
@@ -82,7 +84,8 @@ Google 호출이 실패하면 그 구간만 무료 경로로 대신 계산합니
 | OSM 경로 | `data/routes-osm.json` + localStorage | 무기한 (ODbL) |
 | Transitous 대중교통 경로 | localStorage | 7일 후 다시 조회. 오프라인이면 오래된 저장본 사용 |
 | 날씨 예보 | localStorage | 3시간 |
-| 입력한 요금·인원·설정·편집한 일정·숙소 선택·숙소 견적 | localStorage | 직접 지울 때까지 |
+| 입력한 요금·인원·설정·편집한 일정·숙소 선택·숙소 견적·직접 고른 숙소 | localStorage | 직접 지울 때까지 |
+| 환율 | localStorage | 12시간 |
 
 ## 일정 고치기 (`trip.json`)
 일정은 `trip.json`만 고치면 바뀝니다.
@@ -108,7 +111,7 @@ Google 호출이 실패하면 그 구간만 무료 경로로 대신 계산합니
 - `time`은 제안 시각입니다. 대중교통 출발 시각은 그 구간 이전의 가장 가까운 시각으로 정하고, 없으면 09:00으로 씁니다.
 - `leave`(선택)는 그 장소를 떠나는 시각입니다. 있으면 다음 구간의 출발 시각으로 `time` 대신 씁니다(예: 경기 끝나고 돌아오는 대중교통).
 - `transitModes`(선택)는 대중교통 수단을 지정합니다. 예: `["RAIL"]`(Caltrain·BART), `["FERRY"]`(페리), `["FUNICULAR"]`(SF 케이블카), `["RAIL", "TRAM"]`(BART + SFO AirTrain). 그 수단으로 경로가 없으면 제한 없이 다시 찾고 "지정 수단 경로 없음"을 표시합니다. Google 모드에서는 `RAIL`만 반영됩니다.
-- `lodging`은 숙소 선택지입니다. 키(예: `hotelSJ`)가 일정에서 쓰는 숙소 장소 ID이고, `options.*.place`(이름·좌표), `nightlyUSD`(1박, 세금 별도), `taxRate`, `rating`, `alts`(다른 후보), `days`(그 숙소일 때 바꿔 쓸 일차 일정)를 넣습니다. `default` 선택지는 위 `days`를 그대로 씁니다.
+- `lodging`은 숙소 선택지입니다. 키(예: `hotelSJ`)가 일정에서 쓰는 숙소 장소 ID이고, `options.*.place`(이름·좌표), `nightlyUSD`(인원별 1박 `{"2": 요금, "3": 요금}`, 세금 별도. 2명 요금이 없으면 3명 요금으로 계산), `taxRate`, `rating`, `alts`(다른 후보), `days`(그 숙소일 때 바꿔 쓸 일차 일정)를 넣습니다. `default` 선택지는 위 `days`를 그대로 씁니다.
 - `extras`는 전체 탭의 "요금 말고 더 드는 돈" 항목입니다.
 - `checklist`는 전체 탭의 체크리스트 항목이고, `climate`는 예보가 없을 때 보여줄 기후 안내입니다.
 
@@ -140,7 +143,8 @@ python3 -m http.server 8000   # http://localhost:8000
 - 경로 서버 [FOSSGIS routing.openstreetmap.de](https://routing.openstreetmap.de/about.html) (OSRM)
 - 대중교통 [Transitous](https://transitous.org/sources/) (비상업·오픈소스 프로젝트에 허용, 하루 720회 이하 권장)
 - 날씨 [Open-Meteo](https://open-meteo.com/) (CC BY 4.0, 비상업 무료)
-- 장소 검색 [Nominatim](https://nominatim.org/) (© OpenStreetMap contributors, ODbL). 검색 버튼을 누를 때만 1회 조회(초당 1회 이하)
+- 장소 검색 [Nominatim](https://nominatim.org/) (© OpenStreetMap contributors, ODbL). 검색 버튼을 누르거나 지도에서 숙소 위치를 고를 때만 1회 조회(초당 1회 이하)
+- 환율 [Frankfurter](https://frankfurter.dev/) (유럽중앙은행 기준 환율, 12시간마다 다시 조회)
 - [Leaflet](https://leafletjs.com) 1.9.4 (BSD-2, `vendor/leaflet`)
 
 다음 단계는 [ROADMAP.md](ROADMAP.md)를 보세요.

@@ -305,3 +305,23 @@ input[type="password"], input[type="text"], input[type="number"] { height: 40px;
 .extras ul { margin: 0; padding-left: 18px; font-size: 13px; line-height: 20px; color: var(--text-2); }
 .extras li { margin: 4px 0; }
 .lodge-head .btn-ghost { flex: none; white-space: nowrap; }
+
+/* ---------- 빠른 전환: 인원·통화 ---------- */
+.topbar h1 { flex: 1 1 auto; min-width: 0; }
+.quick { display: flex; gap: 6px; flex: none; }
+.seg { display: inline-flex; border: 1px solid var(--line-2); border-radius: 8px; overflow: hidden; background: var(--card); }
+.seg button { border: 0; background: transparent; color: var(--text-2); font: inherit; font-size: 13px; min-width: 36px; height: 32px; padding: 0 8px; font-variant-numeric: tabular-nums; }
+.seg button + button { border-left: 1px solid var(--line-2); }
+.seg button[aria-pressed="true"] { background: var(--text); color: var(--bg); font-weight: 500; }
+
+/* ---------- 숙소 직접 고르기 ---------- */
+.map.picking, .map.picking .leaflet-interactive { cursor: crosshair; }
+.map-pick { position: absolute; z-index: 600; left: 8px; right: 52px; bottom: 44px; display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 12px; border-radius: 10px; background: #171717; color: #fafafa; font-size: 13px; box-shadow: var(--shadow-float); }
+.map-pick span { flex: 1; }
+.map-pick .btn-ghost { background: #fafafa; color: #171717; border: 0; }
+.lodge-add { margin-top: 12px; padding: 12px 16px; border: 1px dashed var(--line-2); border-radius: var(--radius); }
+.lodge-add b { font-weight: 500; font-size: 14px; }
+.lodge-add .row input { height: 40px; }
+.cprice { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin-top: 8px; }
+.cprice label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--text-3); }
+.cprice input { width: 84px; height: 32px; padding: 0 8px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--card); color: var(--text); font: inherit; font-size: 14px; }
