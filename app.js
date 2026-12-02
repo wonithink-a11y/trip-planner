@@ -629,6 +629,7 @@ function renderDay() {
         <div class="meta">${stopMetaHTML(pl)}</div>
         ${s.note ? `<div class="note${isCaution(s.note) ? ' caution' : ''}">${esc(s.note)}</div>` : ''}
         <div class="eta" data-eta="${idx}"></div>
+        ${guideOf(s.place) ? `<button type="button" class="guide-btn" data-guide="${esc(s.place)}" aria-expanded="${state.openGuides.has(s.place)}">볼 것·주의할 것${icon(state.openGuides.has(s.place) ? 'up' : 'down', 14)}</button>${state.openGuides.has(s.place) ? guideHTML(s.place) : ''}` : ''}
         ${ed ? editRowHTML(day, idx) : ''}</div>
       <span class="time" data-time="${idx}"></span>
     </li>`);
@@ -651,7 +652,9 @@ function renderDay() {
       <ul class="summary-note" id="summaryNote"></ul>
     </section>
     ${editBannerHTML(day)}
+    ${flightsOfDay(day).filter((f) => !f.from.startsWith('SFO')).map(flightHTML).join('')}
     <ol class="timeline">${items.join('')}</ol>
+    ${flightsOfDay(day).filter((f) => f.from.startsWith('SFO')).map(flightHTML).join('')}
     ${ed ? addPanelHTML(day) : ''}
     <div class="foot">
       <p>시각은 제안값이에요. 시각을 정하지 않은 장소는 이동시간과 머무는 시간으로 도착 시각을 계산해요(앞에 정한 시각이 있을 때만). 자동차 시간은 ${state.engine === 'google' ? 'Google 경로 기준이에요' : '교통 정체를 반영하지 않은 OpenStreetMap 추정치예요'}.</p>
@@ -698,6 +701,54 @@ function segHTML(seg) {
       <div class="seg-row">${fareUI}<a class="quiet-link dir" href="${mapsDirURL(seg)}" target="_blank" rel="noopener">${icon('nav', 13)}길찾기</a></div>
     </div></li>`;
 }
+
+/* ---------------- 장소 안내: 볼 것·주의할 것·팁 (trip.json의 guide) ---------------- */
+function guideOf(id) { const g = state.trip.guide?.[id]; return g && (g.see?.length || g.caution?.length || g.tip?.length) ? g : null; }
+function guideHTML(id) {
+  const g = guideOf(id); if (!g) return '';
+  const pl = placeOf(id);
+  const sec = (title, list, cls) => (list?.length ? `<dt class="${cls}">${title}</dt><dd><ul>${list.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></dd>` : '');
+  return `<div class="guide">
+    <dl>${sec('볼 것', g.see, 'see')}${sec('주의할 것', g.caution, 'caution')}${sec('팁', g.tip, 'tip')}</dl>
+    <div class="links"><a class="quiet-link" href="${mapsSearchURL(pl)}" target="_blank" rel="noopener">Google 지도·후기${icon('ext', 12)}</a>${g.web ? `<a class="quiet-link" href="${esc(g.web)}" target="_blank" rel="noopener">공식 사이트${icon('ext', 12)}</a>` : ''}</div>
+  </div>`;
+}
+state.openGuides = new Set();
+function toggleGuide(id, openOnly = false) {
+  if (state.openGuides.has(id)) { if (openOnly) return; state.openGuides.delete(id); } else state.openGuides.add(id);
+  document.querySelectorAll(`.stop[data-place="${CSS.escape(id)}"]`).forEach((li) => {
+    const btn = li.querySelector('[data-guide]'); if (!btn) return;
+    const open = state.openGuides.has(id);
+    btn.setAttribute('aria-expanded', String(open));
+    btn.innerHTML = `볼 것·주의할 것${icon(open ? 'up' : 'down', 14)}`;
+    li.querySelector('.guide')?.remove();
+    if (open) btn.insertAdjacentHTML('afterend', guideHTML(id));
+  });
+}
+
+/* ---------------- 항공편 ---------------- */
+const AIRPORT = { ICN: { name: '인천', tz: 'Asia/Seoul' }, SFO: { name: '샌프란시스코', tz: 'America/Los_Angeles' } };
+function fmtAt(iso, tz) {
+  const dt = new Date(iso);
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(dt).map((x) => [x.type, x.value]));
+  const dp = dateParts(`${p.year}-${p.month}-${p.day}`);
+  return `${dp.m}/${dp.d}(${dp.wd}) ${p.hour}:${p.minute}`;
+}
+function flightHTML(f) {
+  const A = AIRPORT[f.from] || { name: f.from, tz: state.trip.timezone }, B = AIRPORT[f.to] || { name: f.to, tz: state.trip.timezone };
+  const dur = (new Date(f.arrive) - new Date(f.depart)) / 1000;
+  const other = (iso, tz) => (tz === 'Asia/Seoul' ? `SF 시간 ${fmtAt(iso, state.trip.timezone)}` : `한국 시간 ${fmtAt(iso, 'Asia/Seoul')}`);
+  return `<section class="flight" aria-label="${esc(f.dir)} 항공편">
+    <div class="flight-head"><b>${esc(f.dir)}</b><span>${esc(f.airline || '')} ${esc(f.flightNo || '편명 미확인')}</span></div>
+    <div class="flight-legs">
+      <div><span class="ap">${esc(A.name)} ${esc(f.from)}</span><span class="num">${fmtAt(f.depart, A.tz)}${f.departEstimated ? ' <em>추정</em>' : ''}</span><small>${other(f.depart, A.tz)}</small></div>
+      <div class="arrow" aria-hidden="true">→<small>${fmtDur(dur)}</small></div>
+      <div><span class="ap">${esc(B.name)} ${esc(f.to)}</span><span class="num">${fmtAt(f.arrive, B.tz)}${f.arriveEstimated ? ' <em>추정</em>' : ''}</span><small>${other(f.arrive, B.tz)}</small></div>
+    </div>
+    ${f.note ? `<p class="hint">${esc(f.note)}</p>` : ''}
+  </section>`;
+}
+const flightsOfDay = (day) => (state.trip.flights || []).filter((f) => f.day === day.day);
 
 /* 순간: 오늘의 노선도 띠. 정류장을 역 점으로, 사이를 이동수단 색으로 소요시간에 비례해 그린다 */
 function stripHTML(day, segs) {
@@ -811,7 +862,8 @@ function drawDayOnMap(day, labels) {
   groups.forEach((g) => {
     const pl = placeOf(g.id);
     g.label = g.hotel ? 'H' : g.labels.join('·');
-    g.popup = `<b>${esc(pl.name)}</b>${g.times.length ? `<br>${g.times.map(esc).join(', ')}` : ''}${'feeUSD' in pl ? `<br>${pl.feeUSD == null ? '입장료 미확인' : pl.feeUSD === 0 ? '무료' : `입장료 ${fmtUSD(pl.feeUSD)}`}` : ''}`;
+    const gd = guideOf(g.id);
+    g.popup = `<b>${esc(pl.name)}</b>${gd?.see?.length ? `<br><span class="pop-see">${gd.see.slice(0, 2).map(esc).join(' · ')}</span>` : ''}${g.times.length ? `<br>${g.times.map(esc).join(', ')}` : ''}${'feeUSD' in pl ? `<br>${pl.feeUSD == null ? '입장료 미확인' : pl.feeUSD === 0 ? '무료' : `입장료 ${fmtUSD(pl.feeUSD)}`}` : ''}`;
     v.addMarker(g); pts.push([g.lat, g.lng]);
   });
   state.dayPoints = pts;
@@ -1410,6 +1462,7 @@ function renderOverview() {
       <thead><tr><th>일차</th><th>이동</th><th>교통비</th><th>입장료</th></tr></thead>
       <tbody>${days.map((d, k) => { const p = dateParts(d.date); return `<tr data-idx="${k}" tabindex="0"><td><b>${d.day}일차</b> <span>${p.m}/${p.d} ${p.wd}</span><div class="ov-title">${esc(d.title || '')}${d.edited ? ' <em class="edited">편집함</em>' : ''}</div></td><td data-c="time">…</td><td data-c="fare">…</td><td data-c="adm">…</td></tr>`; }).join('')}</tbody>
     </table>
+    ${(state.trip.flights || []).length ? `<section class="flights"><h3>항공편</h3>${state.trip.flights.map(flightHTML).join('')}</section>` : ''}
     ${lodgingCompareHTML()}
     ${(state.trip.extras || []).length ? `<section class="extras"><h3>요금 말고 더 드는 돈</h3><ul>${state.trip.extras.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></section>` : ''}
     ${checklist.length ? `<section class="checklist"><h3>출발 전 확인할 것 <small id="checkCount" class="num"></small></h3>
@@ -1652,9 +1705,12 @@ function bindUI() {
       if (act.dataset.act === 'pick') pickSearchHit(+act.dataset.idx); else onEditAction(act.dataset.act, +act.dataset.idx);
       return;
     }
+    const gb = e.target.closest('[data-guide]'); if (gb) { toggleGuide(gb.dataset.guide); return; }
     if (e.target.closest('a, input, label, select, button, .add-stop, .edit-banner')) return;
     const sgs = e.target.closest('[data-seg-strip]'); if (sgs) { focusSeg(+sgs.dataset.segStrip); return; }
-    const st = e.target.closest('.stop, .st'); if (st) { state.view?.focusMarker(st.dataset.place); return; }
+    if (e.target.closest('.guide')) return;
+    const st = e.target.closest('.stop, .st');
+    if (st) { state.view?.focusMarker(st.dataset.place); if (st.classList.contains('stop') && guideOf(st.dataset.place) && !state.editing) toggleGuide(st.dataset.place, true); return; }
     const sc = e.target.closest('[data-seg-card]'); if (sc) focusSeg(+sc.dataset.segCard);
   });
   $('#day').addEventListener('keydown', (e) => { const row = e.target.closest('.ov tr[data-idx]'); if (row && e.key === 'Enter') selectDay(+row.dataset.idx); });

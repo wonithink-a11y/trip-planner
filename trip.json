@@ -9,6 +9,10 @@
     "transit": {"label": "대중교통", "color": "#188038", "dashed": false, "routeMode": "TRANSIT"},
     "walk": {"label": "도보", "color": "#f29900", "dashed": true, "routeMode": "WALK"}
   },
+  "flights": [
+    {"dir": "가는 편", "day": 1, "airline": "대한항공", "flightNo": "KE023", "from": "ICN", "to": "SFO", "depart": "2027-02-13T16:00+09:00", "arrive": "2027-02-13T09:40-08:00", "departEstimated": true, "arriveEstimated": false, "note": "SFO 도착 09:40. 인천 출발 16:00은 대한항공 공식 시간표 기준이라 예약 내역으로 확인"},
+    {"dir": "오는 편", "day": 8, "airline": "대한항공", "flightNo": null, "from": "SFO", "to": "ICN", "depart": "2027-02-20T09:20-08:00", "arrive": "2027-02-21T15:00+09:00", "departEstimated": true, "arriveEstimated": false, "note": "인천 도착 15:00 기준. 샌프란시스코 출발은 비행시간(약 12시간 40분)으로 거꾸로 계산한 추정이라 예약 내역으로 확인"}
+  ],
   "places": {
     "sfo": {"name": "SFO 공항(국제선 터미널)", "query": "San Francisco International Airport International Terminal", "area": "공항"},
     "tech": {"name": "The Tech Interactive", "query": "The Tech Interactive, San Jose", "feeUSD": 38, "area": "산호세", "stay": 150},
@@ -39,7 +43,6 @@
     "sausalito": {"name": "소살리토 페리 선착장", "query": "Sausalito Ferry Terminal", "area": "소살리토", "stay": 150},
     "embBart": {"name": "Embarcadero BART역", "query": "Embarcadero BART Station, San Francisco", "area": "SF 엠바카데로", "stay": 10},
     "boudin": {"name": "부댕 베이커리(사워도우 빵)", "query": "Boudin Bakery, 160 Jefferson St, San Francisco", "area": "SF 피셔맨스 워프", "stay": 60},
-    "powellBart": {"name": "Powell St BART역", "query": "Powell Street BART Station, San Francisco", "area": "SF 유니언스퀘어", "stay": 10},
     "ghirardelli": {"name": "기라델리 스퀘어", "query": "Ghirardelli Square, San Francisco", "feeUSD": 0, "area": "SF 피셔맨스 워프", "stay": 60},
     "musee": {"name": "뮤제 메카니크(옛 오락기)", "query": "Musée Mécanique, Pier 45, San Francisco", "feeUSD": 0, "area": "SF 피셔맨스 워프", "stay": 40},
     "teagarden": {"name": "재패니즈 티 가든", "query": "Japanese Tea Garden, Golden Gate Park, San Francisco", "feeUSD": null, "area": "SF 골든게이트 파크", "stay": 45},
@@ -57,15 +60,62 @@
     "castro": {"name": "카스트로 스트리트", "query": "Castro Street & Villa Street, Mountain View", "area": "마운틴뷰", "stay": 75},
     "mvCaltrain": {"name": "마운틴뷰 Caltrain역", "query": "Mountain View Caltrain Station", "area": "마운틴뷰", "stay": 20}
   },
+  "guide": {
+    "sfo": {"see": ["국제선 터미널 도착 → 입국 심사 → 짐 찾기 → 세관"], "caution": ["입국 심사 줄이 길면 1시간 넘게 걸림", "ESTA 승인 내역, 숙소 주소, 귀국 항공편을 물어볼 수 있음"], "tip": ["우버·리프트는 앱이 알려주는 승차 구역에서 탐", "출국 때는 국제선 3시간 전 도착"]},
+    "tech": {"see": ["직접 만들고 해 보는 체험 전시(디자인 챌린지, 로봇, 생명과학)", "돔 스크린 영화(별도 표)"], "caution": ["공휴일·주말엔 붐빔", "체험 위주라 2~3시간은 잡기"], "tip": ["입장하면 영화 상영 시간부터 확인"], "web": "https://www.thetech.org/"},
+    "sanpedro": {"see": ["실내외 푸드홀, 가게마다 다른 음식"], "caution": ["주말 저녁엔 자리 잡기 어려움"], "tip": ["한 명이 자리를 맡고 나눠서 주문"]},
+    "church": {"see": ["정면 금빛 모자이크", "스테인드글라스와 파이프 오르간", "앞쪽 메인 쿼드(회랑 안뜰)"], "caution": ["예배·결혼식 중엔 관람이 막히거나 조용히 해야 함", "모자 벗기, 플래시 자제"]},
+    "hoover": {"see": ["캠퍼스 상징 시계탑", "전망대에서 캠퍼스·베이 전경(운영 시)"], "caution": ["2027-01-25까지 전망대 폐쇄 안내. 재개 여부 확인", "전망대는 유료"]},
+    "cantor": {"see": ["로댕 조각 정원(야외, \"생각하는 사람\"·\"지옥의 문\")", "고대~현대 미술 소장품"], "caution": ["요일별 휴관일 확인"], "tip": ["입장 무료"], "web": "https://museum.stanford.edu/"},
+    "chm": {"see": ["컴퓨터 2000년 역사를 보여주는 대표 전시", "초기 PC·게임기·인터넷·AI 역사"], "caution": ["전시가 넓어 대표 전시 위주로 2시간"], "tip": ["관내 카페에서 점심"], "web": "https://computerhistory.org/"},
+    "google": {"see": ["방문센터(카페, 굿즈 가게, 정원)"], "caution": ["사무실 건물은 들어갈 수 없음", "직원 공간 근처 사진은 자제"], "tip": ["구글 굿즈는 여기서만 파는 것이 많음"]},
+    "apple": {"see": ["애플 스토어(방문센터 한정 상품)", "AR로 본사 둘러보기 모형", "옥상 테라스에서 본사 건물 일부 보기"], "caution": ["본사 안쪽은 들어갈 수 없음"]},
+    "intel": {"see": ["반도체 만드는 과정", "클린룸 방진복 전시"], "caution": ["공휴일(2/15) 운영 여부 확인"]},
+    "nvidia": {"see": ["본사 건물 외관"], "caution": ["일반 관람 시설이 없어 밖에서만", "사유지 안으로 들어가지 않기"]},
+    "diridon": {"see": ["Caltrain 산호세 출발역"], "caution": ["공휴일 시간표 확인", "급행·완행 정차역 다름"], "tip": ["Clipper 카드(휴대폰 지갑 앱)로 타고 내릴 때 단말기에 태그"], "web": "https://www.caltrain.com/"},
+    "caltrainSF": {"see": ["Caltrain 샌프란시스코 종착역(4th & King)"], "caution": ["내릴 때도 Clipper 태그"], "tip": ["체이스 센터·오라클 파크가 가까움"]},
+    "paCaltrain": {"see": ["팰로앨토 Caltrain역"], "caution": ["공휴일 시간표 확인"], "tip": ["Clipper로 타고 내릴 때 태그"], "web": "https://www.caltrain.com/"},
+    "mvCaltrain": {"see": ["마운틴뷰 Caltrain역"], "caution": ["공휴일 시간표 확인"], "tip": ["Clipper로 타고 내릴 때 태그"], "web": "https://www.caltrain.com/"},
+    "ferry": {"see": ["시계탑과 베이브리지 전망", "안쪽 마켓(빵, 굴, 커피, 초콜릿)", "화·목·토 파머스 마켓"], "caution": ["점심시간 붐빔"], "tip": ["뒤편 부두 벤치에서 먹으면 경치가 좋음"]},
+    "powell": {"see": ["케이블카를 손으로 돌려 방향을 바꾸는 턴테이블"], "caution": ["줄이 길어 아침 일찍 가기", "사람 많은 곳이라 소매치기 주의", "서 있는 자리(발판)는 손잡이 꼭 잡기"], "tip": ["1일 교통권(Muni)이나 Clipper로 타면 편함"], "web": "https://www.sfmta.com/getting-around/muni/cable-cars"},
+    "lombard": {"see": ["구불구불 내려가는 꽃길(위에서 내려다보기, 아래에서 올려다보기)"], "caution": ["주민이 사는 동네라 조용히", "계단이 가파름", "차도에서 사진 찍지 않기"]},
+    "pier39": {"see": ["K 부두 바다사자 무리", "2층 회전목마, 가게들"], "caution": ["바다사자 수는 계절에 따라 다름", "바닷바람이 차가움"], "tip": ["부두 끝에서 알카트라즈·금문교 보임"], "web": "https://www.pier39.com/"},
+    "palace": {"see": ["돔 모양 로툰다와 기둥", "호수와 물새"], "caution": ["결혼·졸업 사진 촬영이 많아 비켜 주기"], "tip": ["오전에 빛이 좋음"]},
+    "academy": {"see": ["4층 높이 열대우림 돔", "수족관(산호초, 펭귄)", "플라네타리움 상영", "지붕 정원"], "caution": ["플라네타리움은 상영 시간이 정해져 있어 입장하자마자 확인", "주말·방학엔 매우 붐빔"], "tip": ["열대우림 돔은 대기 줄이 생기기 전 아침에"], "web": "https://www.calacademy.org/"},
+    "deyoung": {"see": ["꼭대기 전망층(무료)에서 공원·시내 전경", "미국 미술, 직물·공예"], "caution": ["월요일 휴관"], "web": "https://www.famsf.org/"},
+    "teagarden": {"see": ["아치형 다리, 오층탑, 연못과 잉어", "찻집"], "caution": ["아치형 다리는 가파르고 미끄러움", "입장료 확인"]},
+    "ggb": {"see": ["다리 위 보행로를 조금 걸어보기", "웰컴센터 전망 포인트"], "caution": ["바람이 강하고 추움. 겉옷 필수", "안개로 다리가 안 보일 수 있음", "보행로를 자전거와 같이 써서 오른쪽으로"], "web": "https://www.goldengate.org/"},
+    "chase": {"see": ["워리어스 홈경기, 경기 전 선수 몸풀기", "경기장 앞 광장(Thrive City)"], "caution": ["모바일 표, 가방 크기 제한 확인", "경기 끝나면 우버·T선 모두 붐빔"], "tip": ["경기 시작 1시간 전쯤 들어가면 여유"], "web": "https://www.chasecenter.com/"},
+    "chinatown": {"see": ["드래곤 게이트와 그랜트 애비뉴", "포춘쿠키 공장(로스 앨리)", "딤섬 가게"], "caution": ["인도가 좁고 붐빔", "현금만 받는 가게가 있음", "포춘쿠키 공장은 사진 찍을 때 돈을 받기도 함"]},
+    "sfmoma": {"see": ["현대미술 대형 컬렉션", "1층 리처드 세라 대형 조각(무료 공간)", "야외 조각 테라스"], "caution": ["수요일 휴관", "목요일 개관 시각 확인"], "tip": ["청소년 무료 여부 확인"], "web": "https://www.sfmoma.org/"},
+    "explo": {"see": ["수백 개 손으로 해 보는 과학 전시", "바다 쪽 관측 갤러리", "택타일 돔(완전한 어둠 체험, 별도 예약)"], "caution": ["목요일 밤(After Dark)은 18세 이상만", "하루 종일도 부족할 만큼 넓음"], "web": "https://www.exploratorium.edu/"},
+    "presidio": {"see": ["터널 톱스 공원(금문교 전망, 놀이터)", "방문자센터"], "caution": ["바람이 강함"], "web": "https://www.presidio.gov/"},
+    "sausalito": {"see": ["물 위에 떠 있는 수상가옥 동네", "바닷가 산책길과 SF 스카이라인"], "caution": ["돌아오는 페리 시간 먼저 확인", "배 위는 바람이 차가움"]},
+    "ghirardelli": {"see": ["초콜릿 가게, 아이스크림 선데이", "광장에서 보이는 바다"], "caution": ["아이스크림 가게 줄이 김"]},
+    "musee": {"see": ["100년 된 기계식 오락기·인형극 기계"], "caution": ["게임은 동전이라 잔돈 준비(교환기 있음)"], "tip": ["입장 무료"]},
+    "crissy": {"see": ["해변 산책로에서 금문교 정면"], "caution": ["바람이 강함"]},
+    "coit": {"see": ["1층 1930년대 벽화", "꼭대기 전망대(유료 엘리베이터)"], "caution": ["언덕이 가파름", "근처 주차가 어려워 버스나 걸어서"]},
+    "alamo": {"see": ["페인티드 레이디스(색깔 집들)와 뒤로 보이는 시내"], "caution": ["주민이 사는 집이라 계단·현관에 올라가지 않기"]},
+    "twinpeaks": {"see": ["시내 전체가 보이는 언덕"], "caution": ["바람과 안개가 심함", "대중교통이 불편해 우버로"]},
+    "unionsq": {"see": ["광장, 백화점·쇼핑 거리", "케이블카 정류장"], "caution": ["밤에는 서쪽·남서쪽(텐더로인 쪽)으로 가지 않기", "소매치기 주의"]},
+    "yerba": {"see": ["도심 정원과 폭포 기념비", "회전목마"], "tip": ["SFMOMA 바로 앞이라 쉬어 가기 좋음"]},
+    "dolores": {"see": ["잔디 언덕에서 보는 시내 전망", "근처 미션 지구 벽화와 타코"], "caution": ["주말엔 매우 붐빔"]},
+    "santanarow": {"see": ["야외 쇼핑·식당 거리"]},
+    "univave": {"see": ["식당·카페 거리", "애플 스토어"], "tip": ["저녁 먹고 걸어서 숙소로"]},
+    "stanfordmall": {"see": ["정원처럼 꾸민 야외 쇼핑센터"], "tip": ["스탠퍼드 캠퍼스와 붙어 있음"]},
+    "castro": {"see": ["식당이 모인 거리(여러 나라 음식)"], "tip": ["Caltrain역 바로 옆"]},
+    "embBart": {"see": ["BART 엠바카데로역"], "tip": ["SFO는 노란선, 공항 요금이 추가됨"], "web": "https://www.bart.gov/"},
+    "boudin": {"see": ["사워도우 빵 굽는 모습", "빵 그릇에 담은 클램 차우더"]}
+  },
   "lodging": {
     "hotelSJ": {"label": "실리콘밸리 2박", "checkin": "2027-02-13", "checkout": "2027-02-15", "nights": 2, "guests": 3, "default": "sj", "priceNote": "Google 호텔에서 2026-12-02에 조회한 2027-02-13~15, 성인 2명·3명 1박 요금(필수 수수료 포함, 세금 별도). 예약 전 다시 확인", "options": {
       "sj": {"title": "산호세 다운타운", "place": {"name": "TownePlace Suites 산호세 다운타운", "query": "TownePlace Suites by Marriott San Jose Downtown, 495 W San Carlos St, San Jose", "lat": 37.32605, "lng": -121.89837, "area": "산호세"}, "nightlyUSD": {"2": 201, "3": 201}, "rating": 4.5, "reviews": 119, "taxRate": 0.16, "perks": "무료 조식, 객실 주방, 디리돈역까지 걸어서 7분", "alts": [{"name": "Hyatt Place San Jose/Downtown", "nightlyUSD": {"2": 206, "3": 269}, "rating": 4.0, "reviews": "2.1K", "note": "더블 침대 2개"}], "summary": "테크 뮤지엄·산 페드로 스퀘어를 걸어서. 스탠퍼드·구글까지는 우버로 20~35분"},
       "pa": {"title": "팰로앨토 (스탠퍼드 근처)", "place": {"name": "Sheraton Palo Alto", "query": "Sheraton Palo Alto Hotel, 625 El Camino Real, Palo Alto", "lat": 37.44158, "lng": -122.16377, "area": "팰로앨토"}, "nightlyUSD": {"3": 263}, "rating": 4.1, "reviews": "2.1K", "taxRate": 0.155, "perks": "Caltrain역·쇼핑센터 바로 옆, 유니버시티 애비뉴까지 걸어서 5분", "alts": [{"name": "Homewood Suites by Hilton Palo Alto", "nightlyUSD": {"2": 145, "3": 156}, "rating": 4.4, "reviews": 868, "note": "무료 조식, 스위트. 엘 카미노 남쪽이라 걸어서 다니기 어려움"}, {"name": "Dinah's Garden Hotel", "nightlyUSD": {"2": 157, "3": 227}, "rating": 4.5, "reviews": "1.2K", "note": "정원형 호텔"}], "summary": "스탠퍼드까지 차로 7분. 3일차 테크 뮤지엄 대신 스탠퍼드 쇼핑센터, 팰로앨토역에서 Caltrain", "days": {
         "1": {"title": "도착·팰로앨토 휴식", "stops": [
-          {"place": "sfo", "time": null, "mode": null, "note": "도착 시각은 항공편 확정 후 입력"},
-          {"place": "hotelSJ", "time": null, "mode": "uber", "stay": 0, "note": "짐 맡기기, 체크인 후 휴식"},
-          {"place": "univave", "time": "18:00", "mode": "walk", "note": "저녁. 식당이 모여 있는 거리"},
-          {"place": "hotelSJ", "time": null, "mode": "walk"}
+          {"place": "sfo", "time": "09:40", "mode": null, "stay": 90, "note": "KE023 도착. 입국 심사·짐 찾기에 1~1.5시간. 우버는 앱 안내에 따라 승차 구역으로"},
+          {"place": "hotelSJ", "time": null, "mode": "uber", "stay": 15, "note": "짐 맡기기(체크인은 보통 오후 3시)"},
+          {"place": "univave", "time": null, "mode": "walk", "stay": 75, "note": "점심. 식당이 모여 있는 거리"},
+          {"place": "hotelSJ", "time": null, "mode": "walk", "note": "체크인 후 쉬면서 시차 적응. 저녁은 이 거리에서 가볍게"}
         ]},
         "3": {"title": "스탠퍼드 쇼핑센터 후 SF로", "stops": [
           {"place": "hotelSJ", "time": "09:45", "mode": null, "note": "체크아웃 후 짐 보관"},
@@ -80,10 +130,10 @@
       }},
       "mv": {"title": "마운틴뷰 (구글 근처)", "place": {"name": "Hampton Inn & Suites Mountain View", "query": "Hampton Inn & Suites Mountain View, 390 Moffett Blvd, Mountain View", "lat": 37.39878, "lng": -122.07572, "area": "마운틴뷰"}, "nightlyUSD": {"2": 153, "3": 180}, "rating": 4.2, "reviews": "1.1K", "taxRate": 0.1, "perks": "무료 조식·주차. 최저가는 킹 스튜디오(3인). 퀸 2개 방은 더 비쌀 수 있음", "alts": [{"name": "Residence Inn Palo Alto Mountain View", "nightlyUSD": {"2": 145, "3": 156}, "rating": 4.1, "reviews": 936, "note": "무료 조식, 객실 주방"}, {"name": "Hyatt Centric Mountain View", "nightlyUSD": {"2": 172, "3": 257}, "rating": 4.3, "reviews": 556, "note": "4성"}], "summary": "구글까지 차로 6분. 카스트로 스트리트·Caltrain역까지 걸어서. 3일차 테크 뮤지엄 대신 카스트로 스트리트 브런치", "days": {
         "1": {"title": "도착·마운틴뷰 휴식", "stops": [
-          {"place": "sfo", "time": null, "mode": null, "note": "도착 시각은 항공편 확정 후 입력"},
-          {"place": "hotelSJ", "time": null, "mode": "uber", "stay": 0, "note": "짐 맡기기, 체크인 후 휴식"},
-          {"place": "castro", "time": "18:00", "mode": "walk", "note": "저녁. 식당이 모여 있는 거리"},
-          {"place": "hotelSJ", "time": null, "mode": "walk"}
+          {"place": "sfo", "time": "09:40", "mode": null, "stay": 90, "note": "KE023 도착. 입국 심사·짐 찾기에 1~1.5시간. 우버는 앱 안내에 따라 승차 구역으로"},
+          {"place": "hotelSJ", "time": null, "mode": "uber", "stay": 15, "note": "짐 맡기기(체크인은 보통 오후 3시)"},
+          {"place": "castro", "time": null, "mode": "walk", "stay": 75, "note": "점심. 식당이 모여 있는 거리"},
+          {"place": "hotelSJ", "time": null, "mode": "walk", "note": "체크인 후 쉬면서 시차 적응. 저녁은 이 거리에서 가볍게"}
         ]},
         "3": {"title": "카스트로 스트리트 브런치 후 SF로", "stops": [
           {"place": "hotelSJ", "time": "09:45", "mode": null, "note": "체크아웃 후 짐 보관"},
@@ -99,7 +149,7 @@
     } },
     "hotelSF": {"label": "SF 5박", "checkin": "2027-02-15", "checkout": "2027-02-20", "nights": 5, "guests": 3, "default": "us", "priceNote": "Google 호텔에서 2026-12-02에 조회한 2027-02-15~20, 성인 2명·3명 1박 요금(필수 수수료 포함, 세금 별도). 예약 전 다시 확인", "options": {
       "us": {"title": "유니언 스퀘어", "place": {"name": "Handlery Union Square Hotel", "query": "Handlery Union Square Hotel, 351 Geary St, San Francisco", "lat": 37.787154, "lng": -122.409079, "area": "SF 유니언스퀘어"}, "nightlyUSD": {"3": 193}, "rating": 4.0, "reviews": "2.3K", "taxRate": 0.16, "perks": "야외 수영장. 케이블카·BART·T선(체이스 센터)이 걸어서 5분 안", "alts": [{"name": "Holiday Inn Express San Francisco Union Square", "nightlyUSD": {"2": 144, "3": 190}, "rating": 4.1, "reviews": 579, "note": "무료 조식"}, {"name": "The Marker Union Square San Francisco", "nightlyUSD": {"2": 128, "3": 190}, "rating": 4.2, "reviews": "2.0K", "note": "4성"}, {"name": "Hotel Emblem San Francisco", "nightlyUSD": {"2": 144, "3": 210}, "rating": 4.5, "reviews": 656, "note": "4성, 조식"}], "summary": "교통이 가장 편한 중심가. 유니언 스퀘어 서쪽·남서쪽(텐더로인 쪽) 저가 호텔은 밤길이 불편할 수 있어 피하는 게 좋음"},
-      "fw": {"title": "피셔맨스 워프", "place": {"name": "Hotel Zephyr", "query": "Hotel Zephyr, 250 Beach St, San Francisco", "lat": 37.80804, "lng": -122.412872, "area": "SF 피셔맨스 워프"}, "nightlyUSD": {"2": 148, "3": 208}, "rating": 4.2, "reviews": "5.0K", "taxRate": 0.16, "perks": "바닷가, 피어39·기라델리까지 걸어서. 호텔 안 게임 공간", "alts": [{"name": "Courtyard by Marriott San Francisco Fisherman's Wharf", "nightlyUSD": {"2": 168, "3": 205}, "rating": 4.2, "reviews": 817, "note": ""}, {"name": "Suites at Fisherman's Wharf", "nightlyUSD": {"2": 168, "3": 221}, "rating": 4.5, "reviews": 352, "note": "스위트"}, {"name": "Argonaut Hotel", "nightlyUSD": {"2": 219, "3": 315}, "rating": 4.5, "reviews": "4.4K", "note": "하이드 케이블카 종점 앞"}], "summary": "4일차를 숙소 앞 부두에서 시작해 케이블카로 내려오는 순서로 바꿈. BART가 멀어 출국날은 우버로 공항", "days": {
+      "fw": {"title": "피셔맨스 워프", "place": {"name": "Hotel Zephyr", "query": "Hotel Zephyr, 250 Beach St, San Francisco", "lat": 37.80804, "lng": -122.412872, "area": "SF 피셔맨스 워프"}, "nightlyUSD": {"2": 148, "3": 208}, "rating": 4.2, "reviews": "5.0K", "taxRate": 0.16, "perks": "바닷가, 피어39·기라델리까지 걸어서. 호텔 안 게임 공간", "alts": [{"name": "Courtyard by Marriott San Francisco Fisherman's Wharf", "nightlyUSD": {"2": 168, "3": 205}, "rating": 4.2, "reviews": 817, "note": ""}, {"name": "Suites at Fisherman's Wharf", "nightlyUSD": {"2": 168, "3": 221}, "rating": 4.5, "reviews": 352, "note": "스위트"}, {"name": "Argonaut Hotel", "nightlyUSD": {"2": 219, "3": 315}, "rating": 4.5, "reviews": "4.4K", "note": "하이드 케이블카 종점 앞"}], "summary": "4일차를 숙소 앞 부두에서 시작해 케이블카로 내려오는 순서로 바꿈", "days": {
         "4": {"title": "피셔맨스 워프·케이블카", "stops": [
           {"place": "hotelSF", "time": "09:30", "mode": null},
           {"place": "pier39", "time": null, "mode": "walk", "note": "바다사자"},
@@ -109,23 +159,13 @@
           {"place": "powell", "time": null, "mode": "transit", "note": "파월-하이드 케이블카로 유니언 스퀘어까지", "transitModes": ["FUNICULAR"]},
           {"place": "unionsq", "time": null, "mode": "walk", "note": "산책"},
           {"place": "hotelSF", "time": null, "mode": "uber"}
-        ]},
-        "8": {"title": "출국", "stops": [
-          {"place": "hotelSF", "time": "08:00", "mode": null, "note": "항공편 출발 3시간 전 공항 도착 기준으로 조정"},
-          {"place": "sfo", "time": null, "mode": "uber", "note": "BART역이 멀어 짐 들고 우버"}
         ]}
       }},
-      "emb": {"title": "엠바카데로 (페리빌딩 근처)", "place": {"name": "Hotel Griffon", "query": "Hotel Griffon, 155 Steuart St, San Francisco", "lat": 37.792871, "lng": -122.392223, "area": "SF 엠바카데로"}, "nightlyUSD": {"2": 167, "3": 263}, "rating": 4.2, "reviews": 928, "taxRate": 0.16, "perks": "무료 조식, 바닷가 산책로·페리빌딩 바로 앞, BART 엠바카데로역 걸어서 5분", "alts": [{"name": "Club Quarters Hotel Embarcadero, San Francisco", "nightlyUSD": {"2": 121, "3": 223}, "rating": 4.0, "reviews": "2.5K", "note": ""}, {"name": "Omni San Francisco Hotel", "nightlyUSD": {"3": 363}, "rating": 4.6, "reviews": "2.5K", "note": "4성"}], "summary": "6일차(익스플로라토리움·페리빌딩)를 걸어서, 7일차 페리에서 내려 바로 숙소. 출국날은 엠바카데로역에서 BART", "days": {
-        "8": {"title": "출국", "stops": [
-          {"place": "hotelSF", "time": "08:00", "mode": null, "note": "항공편 출발 3시간 전 공항 도착 기준으로 조정"},
-          {"place": "embBart", "time": null, "mode": "walk"},
-          {"place": "sfo", "time": null, "mode": "transit", "note": "BART", "transitModes": ["RAIL", "TRAM"]}
-        ]}
-      }}
+      "emb": {"title": "엠바카데로 (페리빌딩 근처)", "place": {"name": "Hotel Griffon", "query": "Hotel Griffon, 155 Steuart St, San Francisco", "lat": 37.792871, "lng": -122.392223, "area": "SF 엠바카데로"}, "nightlyUSD": {"2": 167, "3": 263}, "rating": 4.2, "reviews": 928, "taxRate": 0.16, "perks": "무료 조식, 바닷가 산책로·페리빌딩 바로 앞, BART 엠바카데로역 걸어서 5분", "alts": [{"name": "Club Quarters Hotel Embarcadero, San Francisco", "nightlyUSD": {"2": 121, "3": 223}, "rating": 4.0, "reviews": "2.5K", "note": ""}, {"name": "Omni San Francisco Hotel", "nightlyUSD": {"3": 363}, "rating": 4.6, "reviews": "2.5K", "note": "4성"}], "summary": "6일차(익스플로라토리움·페리빌딩)를 걸어서, 7일차 페리에서 내려 바로 숙소"}
     } }
   },
   "checklist": [
-    "항공권 예약 후 도착·출발 시각을 1일차·8일차에 반영",
+    "항공편 시각 확인: 가는 편 KE023 SFO 09:40 도착, 오는 편 인천 15:00 도착(샌프란시스코 출발 시각 미확인, 앱은 09:20으로 추정)",
     "호텔 2곳 예약(3명 객실, 2월 요금)",
     "워리어스 표 3장: 2/17(수) 19:00 펠리컨스전. 티켓 판매처 기준이라 공식 일정 다시 확인. 대안은 2/15(월) 페이서스전(NBA.com 발표, 시각 미확인)",
     "스탠퍼드 메모리얼 처치 일요일 관람 시간(예배 시간 피하기)",
@@ -151,10 +191,10 @@
   ],
   "days": [
     {"day": 1, "date": "2027-02-13", "title": "도착·산호세 휴식", "stops": [
-      {"place": "sfo", "time": null, "mode": null, "note": "도착 시각은 항공편 확정 후 입력"},
-      {"place": "hotelSJ", "time": null, "mode": "uber", "stay": 0, "note": "짐 맡기기, 체크인 후 휴식"},
-      {"place": "sanpedro", "time": "18:00", "mode": "uber", "note": "저녁. 푸드홀이라 각자 메뉴 고르기 쉬움. 숙소에서 걸으면 22분이라 우버"},
-      {"place": "hotelSJ", "time": null, "mode": "uber"}
+      {"place": "sfo", "time": "09:40", "mode": null, "stay": 90, "note": "KE023 도착. 입국 심사·짐 찾기에 1~1.5시간. 우버는 앱 안내에 따라 승차 구역으로"},
+      {"place": "hotelSJ", "time": null, "mode": "uber", "stay": 15, "note": "짐 맡기기(체크인은 보통 오후 3시)"},
+      {"place": "sanpedro", "time": null, "mode": "uber", "stay": 75, "note": "점심. 푸드홀이라 각자 메뉴 고르기 쉬움"},
+      {"place": "hotelSJ", "time": null, "mode": "uber", "note": "체크인 후 쉬면서 시차 적응. 저녁은 숙소 근처에서 가볍게"}
     ] },
     {"day": 2, "date": "2027-02-14", "title": "스탠퍼드·컴퓨터역사박물관", "stops": [
       {"place": "hotelSJ", "time": "10:00", "mode": null},
@@ -209,9 +249,8 @@
       {"place": "hotelSF", "time": null, "mode": "transit"}
     ] },
     {"day": 8, "date": "2027-02-20", "title": "출국", "stops": [
-      {"place": "hotelSF", "time": "08:00", "mode": null, "note": "항공편 출발 3시간 전 공항 도착 기준으로 조정"},
-      {"place": "powellBart", "time": null, "mode": "walk"},
-      {"place": "sfo", "time": null, "mode": "transit", "note": "BART", "transitModes": ["RAIL", "TRAM"]}
+      {"place": "hotelSF", "time": "05:50", "mode": null, "note": "비행기 출발 약 09:20(추정)이라 3시간 전 공항 도착. 이른 아침이라 BART 대신 우버"},
+      {"place": "sfo", "time": null, "mode": "uber", "note": "국제선 터미널. 대한항공 체크인·보안 검색"}
     ] }
   ]
 }

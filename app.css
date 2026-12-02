@@ -325,3 +325,31 @@ input[type="password"], input[type="text"], input[type="number"] { height: 40px;
 .cprice { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin-top: 8px; }
 .cprice label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--text-3); }
 .cprice input { width: 84px; height: 32px; padding: 0 8px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--card); color: var(--text); font: inherit; font-size: 14px; }
+
+/* ---------- 장소 안내 ---------- */
+.guide-btn { margin-top: 4px; display: inline-flex; align-items: center; gap: 4px; border: 0; background: transparent; padding: 4px 0; font: inherit; font-size: 13px; color: var(--text-2); cursor: pointer; }
+.guide-btn:hover { color: var(--text); }
+.guide { margin-top: 4px; padding: 12px; border-radius: 10px; background: var(--raised); font-size: 13px; line-height: 20px; cursor: default; }
+.guide dl { margin: 0; display: grid; gap: 4px; }
+.guide dt { font-weight: 500; color: var(--text); }
+.guide dt.caution { color: var(--caution); }
+.guide dd { margin: 0 0 4px; }
+.guide ul { margin: 0; padding-left: 18px; color: var(--text-2); }
+.guide .links { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; }
+.pop-see { color: #525252; font-size: 12px; }
+
+/* ---------- 항공편 ---------- */
+.flight { margin-top: 16px; padding: 12px 16px; border: 1px solid var(--line-2); border-radius: var(--radius); background: var(--card); }
+.flights h3 { font-size: 15px; font-weight: 500; margin: 0 0 -4px; }
+.flights { margin-top: 32px; }
+.flight-head { display: flex; gap: 8px; align-items: baseline; font-size: 14px; }
+.flight-head b { font-weight: 500; }
+.flight-head span { color: var(--text-2); }
+.flight-legs { display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; align-items: center; margin-top: 8px; }
+.flight-legs > div { display: flex; flex-direction: column; }
+.flight-legs .ap { font-size: 12px; color: var(--text-3); }
+.flight-legs .num { font-size: 16px; font-weight: 500; }
+.flight-legs em { display: inline-block; white-space: nowrap; font-style: normal; font-size: 12px; font-weight: 400; color: var(--caution); }
+.flight-legs small { font-size: 12px; color: var(--text-3); }
+.flight-legs .arrow { text-align: center; color: var(--text-3); }
+.flight .hint { margin-top: 8px; }
