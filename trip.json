@@ -11,7 +11,7 @@
   },
   "flights": [
     {"dir": "가는 편", "day": 1, "airline": "대한항공", "flightNo": "KE023", "from": "ICN", "to": "SFO", "depart": "2027-02-13T16:00+09:00", "arrive": "2027-02-13T09:40-08:00", "departEstimated": true, "arriveEstimated": false, "note": "SFO 도착 09:40. 인천 출발 16:00은 대한항공 공식 시간표 기준이라 예약 내역으로 확인"},
-    {"dir": "오는 편", "day": 8, "airline": "대한항공", "flightNo": null, "from": "SFO", "to": "ICN", "depart": "2027-02-20T09:20-08:00", "arrive": "2027-02-21T15:00+09:00", "departEstimated": true, "arriveEstimated": false, "note": "인천 도착 15:00 기준. 샌프란시스코 출발은 비행시간(약 12시간 40분)으로 거꾸로 계산한 추정이라 예약 내역으로 확인"}
+    {"dir": "오는 편", "day": 8, "airline": "대한항공", "flightNo": "KE024", "from": "SFO", "to": "ICN", "depart": "2027-02-20T11:40-08:00", "arrive": "2027-02-21T17:20+09:00", "departEstimated": false, "arriveEstimated": true, "note": "샌프란시스코 11:40 출발. 편명(KE024)과 인천 도착 17:20은 대한항공 공식 시간표 기준 추정. 앞서 말한 15:00 도착은 이 출발 시각과 비행시간(약 12시간 40분)에 맞지 않아 예약 내역으로 확인"}
   ],
   "places": {
     "sfo": {"name": "SFO 공항(국제선 터미널)", "query": "San Francisco International Airport International Terminal", "area": "공항"},
@@ -165,7 +165,7 @@
     } }
   },
   "checklist": [
-    "항공편 시각 확인: 가는 편 KE023 SFO 09:40 도착, 오는 편 인천 15:00 도착(샌프란시스코 출발 시각 미확인, 앱은 09:20으로 추정)",
+    "항공편 시각 확인: 가는 편 KE023 SFO 2/13 09:40 도착, 오는 편 SFO 2/20 11:40 출발(인천 도착 시각은 예약 내역으로 확인)",
     "호텔 2곳 예약(3명 객실, 2월 요금)",
     "워리어스 표 3장: 2/17(수) 19:00 펠리컨스전. 티켓 판매처 기준이라 공식 일정 다시 확인. 대안은 2/15(월) 페이서스전(NBA.com 발표, 시각 미확인)",
     "스탠퍼드 메모리얼 처치 일요일 관람 시간(예배 시간 피하기)",
@@ -249,7 +249,7 @@
       {"place": "hotelSF", "time": null, "mode": "transit"}
     ] },
     {"day": 8, "date": "2027-02-20", "title": "출국", "stops": [
-      {"place": "hotelSF", "time": "05:50", "mode": null, "note": "비행기 출발 약 09:20(추정)이라 3시간 전 공항 도착. 이른 아침이라 BART 대신 우버"},
+      {"place": "hotelSF", "time": "08:00", "mode": null, "note": "비행기 11:40 출발, 3시간 전 공항 도착. 짐이 있어 우버(BART는 파월역에서 노란선 약 30분)"},
       {"place": "sfo", "time": null, "mode": "uber", "note": "국제선 터미널. 대한항공 체크인·보안 검색"}
     ] }
   ]
