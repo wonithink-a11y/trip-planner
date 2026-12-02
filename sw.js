@@ -3,7 +3,7 @@
 // - 일정·좌표 데이터(trip.json, data/*): 네트워크 우선, 실패하면 캐시
 // - OSM 지도 타일: 본 타일만 저장(최대 TILE_MAX장). 대량 미리받기는 하지 않는다(OSM 타일 정책)
 // - Google·경로 API 응답은 서비스 워커에 저장하지 않는다(경로는 앱이 약관 범위에서 따로 관리)
-const VERSION = 'v6';
+const VERSION = 'v7';
 const APP_CACHE = `tp-app-${VERSION}`;
 const DATA_CACHE = 'tp-data';
 const TILE_CACHE = 'tp-tiles';

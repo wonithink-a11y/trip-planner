@@ -94,12 +94,21 @@
       </fieldset>
 
       <fieldset>
+        <legend>편집한 일정</legend>
+        <div class="row wrap">
+          <button type="button" class="btn-ghost" id="btnExportTrip">trip.json으로 내보내기</button>
+          <button type="button" class="btn-ghost danger" id="btnResetEdits">모두 원래대로</button>
+        </div>
+        <p class="hint">일차마다 "일정 편집"으로 장소를 넣고 빼면 이 기기에 저장됩니다. 다른 사람과 같은 일정을 보려면 내보낸 trip.json을 저장소에 올리세요.</p>
+      </fieldset>
+
+      <fieldset>
         <legend>기기 간 옮기기</legend>
         <div class="row wrap">
           <button type="button" class="btn-ghost" id="btnExport">데이터 내보내기</button>
           <label class="btn-ghost file-btn">가져오기<input type="file" id="importFile" accept="application/json,.json" hidden></label>
         </div>
-        <p class="hint">입력한 요금, 인원, 우버 단가, 체크리스트를 파일로 옮깁니다. API 키는 포함하지 않습니다.</p>
+        <p class="hint">입력한 요금, 인원, 우버 단가, 체크리스트, 편집한 일정을 파일로 옮깁니다. API 키는 포함하지 않습니다.</p>
       </fieldset>
 
       <fieldset>
@@ -110,7 +119,7 @@
         </div>
       </fieldset>
 
-      <p class="credits">지도 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors · 경로 <a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noopener">FOSSGIS OSRM</a> · 대중교통 <a href="https://transitous.org/sources/" target="_blank" rel="noopener">Transitous</a> · 날씨 <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (CC BY 4.0) · <a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a><br>소스·문의 <a href="https://github.com/wonithink-a11y/trip-planner" target="_blank" rel="noopener">github.com/wonithink-a11y/trip-planner</a></p>
+      <p class="credits">지도 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors · 경로 <a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noopener">FOSSGIS OSRM</a> · 대중교통 <a href="https://transitous.org/sources/" target="_blank" rel="noopener">Transitous</a> · 날씨 <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (CC BY 4.0) · 장소 검색 <a href="https://nominatim.openstreetmap.org/" target="_blank" rel="noopener">Nominatim</a> · <a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a><br>소스·문의 <a href="https://github.com/wonithink-a11y/trip-planner" target="_blank" rel="noopener">github.com/wonithink-a11y/trip-planner</a></p>
     </form>
   </dialog>
 
