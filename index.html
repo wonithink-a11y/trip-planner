@@ -25,8 +25,8 @@
       <header class="topbar">
         <h1 id="tripTitle">여행 동선</h1>
         <div class="quick">
-          <div class="seg" role="group" aria-label="인원"><button type="button" data-people="2">2명</button><button type="button" data-people="3">3명</button></div>
-          <div class="seg" role="group" aria-label="통화"><button type="button" data-cur="USD" aria-label="달러로 보기">$</button><button type="button" data-cur="KRW" aria-label="원으로 보기">₩</button></div>
+          <div class="segctl" role="group" aria-label="인원"><button type="button" data-people="2">2명</button><button type="button" data-people="3">3명</button></div>
+          <div class="segctl" role="group" aria-label="통화"><button type="button" data-cur="USD" aria-label="달러로 보기">$</button><button type="button" data-cur="KRW" aria-label="원으로 보기">₩</button></div>
         </div>
         <button class="icon-btn" id="btnSettings" type="button" aria-label="설정">
           <svg class="ic" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
@@ -44,7 +44,7 @@
           <svg class="ic" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="2" x2="5" y1="12" y2="12"/><line x1="19" x2="22" y1="12" y2="12"/><line x1="12" x2="12" y1="2" y2="5"/><line x1="12" x2="12" y1="19" y2="22"/><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="3"/></svg>
         </button>
       </div>
-      <main class="day" id="day" role="tabpanel" aria-live="polite"></main>
+      <main class="day" id="day" role="tabpanel"></main>
     </section>
   </div>
 
@@ -52,7 +52,7 @@
     <form method="dialog" class="sheet-body" id="settingsForm">
       <div class="sheet-head">
         <h2>설정</h2>
-        <button class="icon-btn" value="close" aria-label="닫기">
+        <button type="button" class="icon-btn" data-close aria-label="닫기">
           <svg class="ic" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
         </button>
       </div>
@@ -71,7 +71,7 @@
         <legend>통화</legend>
         <label class="radio"><input type="radio" name="currency" value="USD"> 달러($)로 보기</label>
         <label class="radio"><input type="radio" name="currency" value="KRW"> 원(₩)으로 보기</label>
-        <div class="grid2"><label>환율 직접 입력 (원/달러)<input type="number" step="1" min="0" name="fx_manual"></label></div>
+        <div class="grid2"><label>환율 직접 입력 (원/달러)<input type="number" step="any" min="0" name="fx_manual" inputmode="decimal"></label></div>
         <p class="hint" id="fxInfo"></p>
       </fieldset>
 
@@ -139,7 +139,7 @@
     <form method="dialog" class="sheet-body" id="hotelForm">
       <div class="sheet-head">
         <h2><span id="hotelSlot"></span> 숙소로 정하기</h2>
-        <button class="icon-btn" value="close" aria-label="닫기">
+        <button type="button" class="icon-btn" data-close aria-label="닫기">
           <svg class="ic" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
         </button>
       </div>
@@ -147,13 +147,13 @@
       <fieldset>
         <div class="grid2">
           <label style="grid-column: 1 / -1">숙소 이름<input type="text" name="hname" autocomplete="off"></label>
-          <label>1박 2명 ($, 세금 별도)<input type="number" step="1" min="0" name="hp2" inputmode="decimal"></label>
-          <label>1박 3명 ($, 세금 별도)<input type="number" step="1" min="0" name="hp3" inputmode="decimal"></label>
+          <label>1박 2명 ($, 세금 별도)<input type="number" step="any" min="0" name="hp2" inputmode="decimal"></label>
+          <label>1박 3명 ($, 세금 별도)<input type="number" step="any" min="0" name="hp3" inputmode="decimal"></label>
           <label>평점 (선택, 5점 만점)<input type="number" step="0.1" min="0" max="5" name="hrating" inputmode="decimal"></label>
         </div>
         <p class="hint">요금은 숙소 앱에서 본 1박 값을 넣으세요. 나중에 숙소 비교에서 고칠 수 있어요. 숙소에 닿는 구간은 거리에 맞춰 도보·우버로 바뀌어요.</p>
       </fieldset>
-      <div class="row"><button type="button" class="btn" id="btnHotelSave">이 숙소로 일정 짜기</button><button class="btn-ghost" value="cancel">취소</button></div>
+      <div class="row"><button type="submit" class="btn" id="btnHotelSave">이 숙소로 일정 짜기</button><button type="button" class="btn-ghost" data-close>취소</button></div>
     </form>
   </dialog>
 

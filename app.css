@@ -9,7 +9,7 @@
   --line-2: rgba(23, 23, 23, 0.14);
   --text: #171717;
   --text-2: #525252;
-  --text-3: #737373;
+  --text-3: #6b6b6b;
   --accent: #c0362c;          /* 금문교 오렌지: 선택된 날짜와 포커스에만 */
   --caution: #b45309;
   --ink-mode: #171717;        /* 검정 이동수단(우버)의 화면 표시색 */
@@ -25,7 +25,7 @@
   :root:not([data-theme="light"]) {
     --bg: #141415; --card: #19191b; --raised: #232325;
     --line: rgba(237, 237, 237, 0.08); --line-2: rgba(237, 237, 237, 0.14);
-    --text: #ededed; --text-2: #a1a1a6; --text-3: #85858b;
+    --text: #ededed; --text-2: #a1a1a6; --text-3: #8e8e94;
     --accent: #f0806a; --caution: #f0b35a; --ink-mode: #d4d4d8;
     --st-fill: #19191b; --st-ink: #ededed;
     color-scheme: dark;
@@ -34,7 +34,7 @@
 :root[data-theme="dark"] {
   --bg: #141415; --card: #19191b; --raised: #232325;
   --line: rgba(237, 237, 237, 0.08); --line-2: rgba(237, 237, 237, 0.14);
-  --text: #ededed; --text-2: #a1a1a6; --text-3: #85858b;
+  --text: #ededed; --text-2: #a1a1a6; --text-3: #8e8e94;
   --accent: #f0806a; --caution: #f0b35a; --ink-mode: #d4d4d8;
   --st-fill: #19191b; --st-ink: #ededed;
   color-scheme: dark;
@@ -309,10 +309,10 @@ input[type="password"], input[type="text"], input[type="number"] { height: 40px;
 /* ---------- 빠른 전환: 인원·통화 ---------- */
 .topbar h1 { flex: 1 1 auto; min-width: 0; }
 .quick { display: flex; gap: 6px; flex: none; }
-.seg { display: inline-flex; border: 1px solid var(--line-2); border-radius: 8px; overflow: hidden; background: var(--card); }
-.seg button { border: 0; background: transparent; color: var(--text-2); font: inherit; font-size: 13px; min-width: 36px; height: 32px; padding: 0 8px; font-variant-numeric: tabular-nums; }
-.seg button + button { border-left: 1px solid var(--line-2); }
-.seg button[aria-pressed="true"] { background: var(--text); color: var(--bg); font-weight: 500; }
+.segctl { display: inline-flex; border: 1px solid var(--line-2); border-radius: 8px; overflow: hidden; background: var(--card); }
+.segctl button { border: 0; background: transparent; color: var(--text-2); font: inherit; font-size: 13px; min-width: 36px; height: 32px; padding: 0 8px; font-variant-numeric: tabular-nums; }
+.segctl button + button { border-left: 1px solid var(--line-2); }
+.segctl button[aria-pressed="true"] { background: var(--text); color: var(--bg); font-weight: 500; }
 
 /* ---------- 숙소 직접 고르기 ---------- */
 .map.picking, .map.picking .leaflet-interactive { cursor: crosshair; }
@@ -353,3 +353,33 @@ input[type="password"], input[type="text"], input[type="number"] { height: 40px;
 .flight-legs small { font-size: 12px; color: var(--text-3); }
 .flight-legs .arrow { text-align: center; color: var(--text-3); }
 .flight .hint { margin-top: 8px; }
+
+/* ---------- 사용성 점검(Web Interface Guidelines) ---------- */
+:root { --line-input: rgba(23, 23, 23, 0.5); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --line-input: rgba(237, 237, 237, 0.4); } }
+:root[data-theme="dark"] { --line-input: rgba(237, 237, 237, 0.4); }
+html { touch-action: manipulation; }
+button, a, label, select, summary { -webkit-tap-highlight-color: transparent; }
+/* 입력칸 테두리 대비 3:1 이상 */
+input:not([type="checkbox"]):not([type="radio"]), select { border-color: var(--line-input) !important; }
+/* 긴 이름이 칸을 넘지 않게 */
+.stop .name, .search-results b, .search-results span, .lodge-head span, .alts li { overflow-wrap: anywhere; }
+.day, .sheet-body { overscroll-behavior: contain; }
+/* 휴대폰: 입력칸 16px(iOS 자동 확대 방지), 누르는 영역 넓히기 */
+@media (pointer: coarse) {
+  input, select, textarea { font-size: 16px !important; }
+  .segctl button { height: 40px; min-width: 44px; }
+  .btn-ghost.sm, .icon-btn.sm { min-height: 40px; min-width: 40px; }
+  .fare input, .edit-row select, .edit-row input, .cprice input, .lodging-pick select { height: 40px; }
+  .quiet-link { min-height: 32px; }
+  .seg-row .dir { min-height: 40px; }
+  .guide-btn { min-height: 40px; }
+  .checklist li label { min-height: 44px; }
+}
+/* 움직임 줄이기 설정 */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
+.lodging-pick { display: flex; width: 100%; }
+.lodging-pick span { white-space: nowrap; }
+.lodging-pick select { flex: 1 1 auto; min-width: 0; }

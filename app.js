@@ -40,10 +40,11 @@ function fmtUSD(n) {
   if (n == null) return '—';
   const rate = fxRate();
   if (state.settings.currency === 'KRW' && rate) return `₩${(Math.round((n * rate) / 100) * 100).toLocaleString('ko-KR')}`;
-  return `$${n % 1 ? n.toFixed(2) : n}`;
+  return `$${n.toLocaleString('en-US', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
 }
 const fxRate = () => state.settings.fxManual || state.fx?.rate || null;
 const round2 = (n) => Math.round(n * 100) / 100;
+const SMOOTH = () => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
 const r5 = (n) => Math.round(n * 1e5) / 1e5;
 
 function tzOffsetMin(dt, tz) {
@@ -668,7 +669,7 @@ function renderDay() {
   drawDayOnMap(day, labels);
   resolveRoutes(day);
   loadWeather(day);
-  const tab = $(`#tab${state.dayIdx}`); tab?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
+  const tab = $(`#tab${state.dayIdx}`); tab?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: SMOOTH() });
 }
 
 function sourceNote(seg) {
@@ -906,7 +907,7 @@ function focusSeg(i, fitMap = true) {
   document.querySelectorAll('.seg-card.focus').forEach((el) => el.classList.remove('focus'));
   const card = $(`[data-seg-card="${i}"]`);
   card?.classList.add('focus');
-  if (!fitMap) card?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  if (!fitMap) card?.scrollIntoView({ block: 'nearest', behavior: SMOOTH() });
   if (fitMap && seg.path?.length) state.view?.fit(seg.path);
   state.view?.highlight(i);
 }
@@ -1079,7 +1080,7 @@ function startMapPick(slot) {
   if (!$('#mapPick')) wrap.insertAdjacentHTML('beforeend', '<div class="map-pick" id="mapPick"><span></span><button type="button" class="btn-ghost sm" id="btnPickCancel">취소</button></div>');
   $('#mapPick span').textContent = `${state.trip.lodging[slot].label} 숙소 위치를 지도에서 누르세요`;
   $('#btnPickCancel').onclick = cancelMapPick;
-  if ($('#app').classList.contains('map-big') === false) wrap.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  if ($('#app').classList.contains('map-big') === false) wrap.scrollIntoView({ block: 'nearest', behavior: SMOOTH() });
   state.view.pickOnce(async (lat, lng) => {
     $('#mapPick')?.remove();
     let name = '', query = '';
@@ -1100,11 +1101,13 @@ function openHotelDialog(slot, place) {
   $('#hotelSlot').textContent = state.trip.lodging[slot].label;
   d.dataset.slot = slot; d._place = place;
   d.showModal();
+  if (matchMedia('(pointer: fine)').matches) f.hname.focus(); // 휴대폰에선 키보드가 바로 뜨지 않게
 }
 function bindHotelDialog() {
   const d = $('#hotelDlg'), f = $('#hotelForm');
   const num = (v) => { const x = parseFloat(String(v).replace(/[$,\s]/g, '')); return Number.isFinite(x) && x >= 0 ? x : null; };
-  $('#btnHotelSave').addEventListener('click', () => {
+  f.addEventListener('submit', (e) => {
+    e.preventDefault();
     const place = d._place; if (!place) return;
     addCustomLodging(d.dataset.slot, { name: f.hname.value.trim() || place.name, query: place.query, lat: place.lat, lng: place.lng, p2: num(f.hp2.value), p3: num(f.hp3.value), rating: num(f.hrating.value) });
     d.close();
@@ -1180,7 +1183,7 @@ function daysOfSlot(slot) {
 function lodgingPickHTML(day) {
   return daySlots(day.day).map((slot) => {
     const L = state.trip.lodging[slot]; const cur = lodgingChoice(slot);
-    return `<label class="lodging-pick">${esc(L.label)} 숙소<select data-lodging="${esc(slot)}">${Object.entries(L.options).map(([k, o]) => `<option value="${esc(k)}"${k === cur ? ' selected' : ''}>${esc(o.title)}${nightlyFor(o) != null ? ` · 1박 ${fmtUSD(nightlyFor(o))}` : ''}</option>`).join('')}</select></label>`;
+    return `<label class="lodging-pick"><span>${esc(L.label)} 숙소</span><select data-lodging="${esc(slot)}">${Object.entries(L.options).map(([k, o]) => `<option value="${esc(k)}"${k === cur ? ' selected' : ''}>${esc(o.title)}${nightlyFor(o) != null ? ` · 1박 ${fmtUSD(nightlyFor(o))}` : ''}</option>`).join('')}</select></label>`;
   }).join('');
 }
 function lodgingCompareHTML() {
@@ -1748,6 +1751,8 @@ function bindUI() {
     const pb = e.target.closest('[data-people]'); if (pb) { setPeople(+pb.dataset.people); return; }
     const cb = e.target.closest('[data-cur]'); if (cb) setCurrency(cb.dataset.cur);
   });
+  document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => b.closest('dialog')?.close()));
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && pickSlot) cancelMapPick(); });
   $('#btnLocate').addEventListener('click', () => {
     if (!navigator.geolocation) { toast('이 브라우저는 위치를 지원하지 않아요'); return; }
     toast('현재 위치를 찾는 중', 2000);
