@@ -88,7 +88,8 @@ function buildSegs(day) {
   return segs;
 }
 function depTimeFor(day, stopIdx) {
-  for (let k = stopIdx; k >= 0; k--) if (day.stops[k].time) return day.stops[k].time;
+  // leave(떠나는 시각)가 있으면 그것을, 없으면 도착 시각(time)을 다음 구간의 출발 기준으로 쓴다
+  for (let k = stopIdx; k >= 0; k--) { const s = day.stops[k]; if (s.leave || s.time) return s.leave || s.time; }
   return '09:00';
 }
 function uberEstimate(seg) {
@@ -555,7 +556,7 @@ function renderDay() {
       <div class="stop-body"><div class="name">${esc(pl.name)}</div>
         <div class="meta">${stopMetaHTML(pl)}</div>
         ${s.note ? `<div class="note${isCaution(s.note) ? ' caution' : ''}">${esc(s.note)}</div>` : ''}</div>
-      <span class="time${s.time ? '' : ' none'}">${s.time ? esc(s.time) : ''}</span>
+      <span class="time${s.time ? '' : ' none'}">${s.time ? esc(s.time) : ''}${s.leave ? `<small>~${esc(s.leave)}</small>` : ''}</span>
     </li>`);
   });
 

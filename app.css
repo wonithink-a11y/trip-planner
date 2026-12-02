@@ -142,6 +142,7 @@ a { color: inherit; }
 .stop .note.caution { color: var(--caution); }
 .stop .time { font-size: 14px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--text); line-height: 1.4; }
 .stop .time.none { display: none; }
+.stop .time small { display: block; font-size: 12px; font-weight: 400; color: var(--text-3); text-align: right; }
 .quiet-link { display: inline-flex; align-items: center; gap: 4px; color: var(--text-3); text-decoration: none; transition: color 150ms var(--ease); }
 .quiet-link:hover { color: var(--text); }
 

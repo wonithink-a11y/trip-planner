@@ -33,6 +33,7 @@
     "academy": { "name": "캘리포니아 과학아카데미", "query": "California Academy of Sciences", "feeUSD": 49 },
     "deyoung": { "name": "드영 미술관", "query": "de Young Museum, San Francisco", "feeUSD": 20 },
     "ggb": { "name": "금문교 웰컴센터", "query": "Golden Gate Bridge Welcome Center", "feeUSD": 0 },
+    "chase": { "name": "체이스 센터(워리어스 경기)", "query": "Chase Center, 1 Warriors Way, San Francisco", "feeUSD": null },
     "chinatown": { "name": "차이나타운 드래곤 게이트", "query": "Dragon Gate, Chinatown, San Francisco", "feeUSD": 0 },
     "sfmoma": { "name": "SFMOMA", "query": "San Francisco Museum of Modern Art", "feeUSD": 30 },
     "explo": { "name": "익스플로라토리움", "query": "Exploratorium, Pier 15, San Francisco", "feeUSD": null },
@@ -43,6 +44,7 @@
   "checklist": [
     "항공권 예약",
     "호텔 2곳 예약(3명 객실, 2월 요금)",
+    "워리어스 표 3장(2/17 수 19:00 펠리컨스전). 수수료 포함 가격으로 비교",
     "인텔 박물관 2/15(공휴일) 운영 여부 확인(408-765-5050). 휴관이면 3일차에서 제외",
     "후버타워 전망대 재개 여부(2027-01-25까지 폐쇄 안내)",
     "스탠퍼드 메모리얼 처치 일요일 관람 시간",
@@ -91,12 +93,13 @@
       { "place": "palace", "time": null, "mode": "uber" },
       { "place": "hotelSF", "time": null, "mode": "uber" }
     ] },
-    { "day": 5, "date": "2027-02-17", "title": "골든게이트 파크·금문교", "stops": [
+    { "day": 5, "date": "2027-02-17", "title": "골든게이트 파크·금문교·워리어스 경기", "stops": [
       { "place": "hotelSF", "time": null, "mode": null },
       { "place": "academy", "time": "09:30", "mode": "transit" },
       { "place": "deyoung", "time": "13:00", "mode": "walk" },
       { "place": "ggb", "time": "16:00", "mode": "uber" },
-      { "place": "hotelSF", "time": null, "mode": "uber" }
+      { "place": "chase", "time": "18:00", "leave": "21:30", "mode": "uber", "note": "워리어스 vs 펠리컨스, 19:00 경기 시작(ESPN 일정 기준). 표는 재판매가라 값이 바뀌니 구매 전 공식 일정 다시 확인" },
+      { "place": "hotelSF", "time": null, "mode": "transit" }
     ] },
     { "day": 6, "date": "2027-02-18", "title": "차이나타운·미술관", "stops": [
       { "place": "hotelSF", "time": null, "mode": null },
