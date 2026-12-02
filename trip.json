@@ -11,7 +11,6 @@
   },
   "places": {
     "sfo": {"name": "SFO 공항(국제선 터미널)", "query": "San Francisco International Airport International Terminal", "area": "공항"},
-    "hotelSF": {"name": "SF 호텔(후보)", "query": "Handlery Union Square Hotel, San Francisco", "type": "hotel", "area": "SF 유니언스퀘어"},
     "tech": {"name": "The Tech Interactive", "query": "The Tech Interactive, San Jose", "feeUSD": 38, "area": "산호세", "stay": 150},
     "sanpedro": {"name": "산 페드로 스퀘어", "query": "San Pedro Square Market, San Jose", "area": "산호세", "stay": 75},
     "church": {"name": "스탠퍼드 메모리얼 처치", "query": "Stanford Memorial Church", "feeUSD": 0, "area": "스탠퍼드", "stay": 40},
@@ -38,6 +37,8 @@
     "explo": {"name": "익스플로라토리움", "query": "Exploratorium, Pier 15, San Francisco", "feeUSD": null, "area": "SF 엠바카데로", "stay": 180},
     "presidio": {"name": "프레시디오", "query": "Presidio Visitor Center, San Francisco", "feeUSD": 0, "area": "SF 프레시디오·금문교", "stay": 45},
     "sausalito": {"name": "소살리토 페리 선착장", "query": "Sausalito Ferry Terminal", "area": "소살리토", "stay": 150},
+    "embBart": {"name": "Embarcadero BART역", "query": "Embarcadero BART Station, San Francisco", "area": "SF 엠바카데로", "stay": 10},
+    "boudin": {"name": "부댕 베이커리(사워도우 빵)", "query": "Boudin Bakery, 160 Jefferson St, San Francisco", "area": "SF 피셔맨스 워프", "stay": 60},
     "powellBart": {"name": "Powell St BART역", "query": "Powell Street BART Station, San Francisco", "area": "SF 유니언스퀘어", "stay": 10},
     "ghirardelli": {"name": "기라델리 스퀘어", "query": "Ghirardelli Square, San Francisco", "feeUSD": 0, "area": "SF 피셔맨스 워프", "stay": 60},
     "musee": {"name": "뮤제 메카니크(옛 오락기)", "query": "Musée Mécanique, Pier 45, San Francisco", "feeUSD": 0, "area": "SF 피셔맨스 워프", "stay": 40},
@@ -93,6 +94,32 @@
           {"place": "hotelSF", "time": null, "mode": "uber", "stay": 90, "note": "짐 때문에 우버. 체크인 후 휴식"},
           {"place": "unionsq", "time": null, "mode": "walk", "note": "저녁 산책·식사"},
           {"place": "hotelSF", "time": null, "mode": "walk"}
+        ]}
+      }}
+    } },
+    "hotelSF": {"label": "SF 5박", "checkin": "2027-02-15", "checkout": "2027-02-20", "nights": 5, "guests": 3, "default": "us", "priceNote": "Google 호텔에서 2026-12-02에 조회한 2027-02-15~20, 성인 3명 1박 요금(필수 수수료 포함, 세금 별도). 예약 전 다시 확인", "options": {
+      "us": {"title": "유니언 스퀘어", "place": {"name": "Handlery Union Square Hotel", "query": "Handlery Union Square Hotel, 351 Geary St, San Francisco", "lat": 37.787154, "lng": -122.409079, "area": "SF 유니언스퀘어"}, "nightlyUSD": 193, "rating": 4.0, "reviews": "2.3K", "taxRate": 0.16, "perks": "야외 수영장. 케이블카·BART·T선(체이스 센터)이 걸어서 5분 안", "alts": [{"name": "Holiday Inn Express San Francisco Union Square", "nightlyUSD": 190, "rating": 4.1, "reviews": 579, "note": "무료 조식"}, {"name": "The Marker Union Square San Francisco", "nightlyUSD": 190, "rating": 4.2, "reviews": "2.0K", "note": "4성"}, {"name": "Hotel Emblem San Francisco", "nightlyUSD": 210, "rating": 4.5, "reviews": 656, "note": "4성, 조식"}], "summary": "교통이 가장 편한 중심가. 유니언 스퀘어 서쪽·남서쪽(텐더로인 쪽) 저가 호텔은 밤길이 불편할 수 있어 피하는 게 좋음"},
+      "fw": {"title": "피셔맨스 워프", "place": {"name": "Hotel Zephyr", "query": "Hotel Zephyr, 250 Beach St, San Francisco", "lat": 37.80804, "lng": -122.412872, "area": "SF 피셔맨스 워프"}, "nightlyUSD": 208, "rating": 4.2, "reviews": "5.0K", "taxRate": 0.16, "perks": "바닷가, 피어39·기라델리까지 걸어서. 호텔 안 게임 공간", "alts": [{"name": "Courtyard by Marriott San Francisco Fisherman's Wharf", "nightlyUSD": 205, "rating": 4.2, "reviews": 817, "note": ""}, {"name": "Suites at Fisherman's Wharf", "nightlyUSD": 221, "rating": 4.5, "reviews": 352, "note": "스위트"}, {"name": "Argonaut Hotel", "nightlyUSD": 315, "rating": 4.5, "reviews": "4.4K", "note": "하이드 케이블카 종점 앞"}], "summary": "4일차를 숙소 앞 부두에서 시작해 케이블카로 내려오는 순서로 바꿈. BART가 멀어 출국날은 우버로 공항", "days": {
+        "4": {"title": "피셔맨스 워프·케이블카", "stops": [
+          {"place": "hotelSF", "time": "09:30", "mode": null},
+          {"place": "pier39", "time": null, "mode": "walk", "note": "바다사자"},
+          {"place": "musee", "time": null, "mode": "walk", "note": "입장 무료, 게임은 동전"},
+          {"place": "ghirardelli", "time": null, "mode": "walk", "note": "점심·초콜릿 가게"},
+          {"place": "lombard", "time": null, "mode": "walk", "note": "하이드 & 롬바드에서 케이블카 타기. 요금·1일권 확인"},
+          {"place": "powell", "time": null, "mode": "transit", "note": "파월-하이드 케이블카로 유니언 스퀘어까지", "transitModes": ["FUNICULAR"]},
+          {"place": "unionsq", "time": null, "mode": "walk", "note": "산책"},
+          {"place": "hotelSF", "time": null, "mode": "uber"}
+        ]},
+        "8": {"title": "출국", "stops": [
+          {"place": "hotelSF", "time": "08:00", "mode": null, "note": "항공편 출발 3시간 전 공항 도착 기준으로 조정"},
+          {"place": "sfo", "time": null, "mode": "uber", "note": "BART역이 멀어 짐 들고 우버"}
+        ]}
+      }},
+      "emb": {"title": "엠바카데로 (페리빌딩 근처)", "place": {"name": "Hotel Griffon", "query": "Hotel Griffon, 155 Steuart St, San Francisco", "lat": 37.792871, "lng": -122.392223, "area": "SF 엠바카데로"}, "nightlyUSD": 263, "rating": 4.2, "reviews": 928, "taxRate": 0.16, "perks": "무료 조식, 바닷가 산책로·페리빌딩 바로 앞, BART 엠바카데로역 걸어서 5분", "alts": [{"name": "Club Quarters Hotel Embarcadero, San Francisco", "nightlyUSD": 223, "rating": 4.0, "reviews": "2.5K", "note": ""}, {"name": "Omni San Francisco Hotel", "nightlyUSD": 363, "rating": 4.6, "reviews": "2.5K", "note": "4성"}], "summary": "6일차(익스플로라토리움·페리빌딩)를 걸어서, 7일차 페리에서 내려 바로 숙소. 출국날은 엠바카데로역에서 BART", "days": {
+        "8": {"title": "출국", "stops": [
+          {"place": "hotelSF", "time": "08:00", "mode": null, "note": "항공편 출발 3시간 전 공항 도착 기준으로 조정"},
+          {"place": "embBart", "time": null, "mode": "walk"},
+          {"place": "sfo", "time": null, "mode": "transit", "note": "BART", "transitModes": ["RAIL", "TRAM"]}
         ]}
       }}
     } }

@@ -18,27 +18,37 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const r6 = (n) => Math.round(n * 1e5) / 1e5;
 export const osmKey = (profile, a, b) => `${profile}:${r6(a.lat)},${r6(a.lng)};${r6(b.lat)},${r6(b.lng)}`;
 
-// 숙소 선택지(trip.lodging)마다: 숙소 좌표를 바꾸고, 그 선택지에 따로 있는 일차 일정을 쓴다
-const variants = trip.lodging ? [] : [{ label: '', geo, days: trip.days }]; // 숙소 선택지가 있으면 선택지마다 전체 일정을 계산
-for (const [slot, L] of Object.entries(trip.lodging || {})) {
+// 숙소 선택지(trip.lodging)마다: 그 숙소 좌표(다른 숙소는 기본 선택지)와 그 선택지에 따로 있는 일차 일정을 쓴다.
+// 기본이 아닌 숙소에 닿는 구간은 앱이 거리에 따라 도보·우버를 바꾸므로 두 가지를 모두 계산한다
+for (const p of Object.keys(trip.places)) if (trip.places[p].lat != null && !geo[p]) geo[p] = { lat: trip.places[p].lat, lng: trip.places[p].lng };
+const slots = Object.entries(trip.lodging || {});
+for (const [slot, L] of slots) { const o = L.options[L.default].place; geo[slot] = { lat: o.lat, lng: o.lng }; }
+const variants = [{ label: '', geo, days: trip.days, moved: null }];
+for (const [slot, L] of slots) {
   for (const [key, o] of Object.entries(L.options)) {
+    if (key === L.default) continue;
     const g = { ...geo, [slot]: { lat: o.place.lat, lng: o.place.lng } };
     const days = trip.days.map((d) => (o.days?.[d.day] ? { ...d, ...o.days[d.day] } : d));
-    variants.push({ label: `[${slot}=${key}] `, geo: g, days });
+    variants.push({ label: `[${slot}=${key}] `, geo: g, days, moved: slot });
   }
 }
-for (const p of Object.keys(trip.places)) if (trip.places[p].lat != null && !geo[p]) geo[p] = { lat: trip.places[p].lat, lng: trip.places[p].lng };
 
 let added = 0;
 const used = new Set();
-for (const { label, geo: G, days } of variants) for (const day of days) {
+const jobs = [];
+for (const { label, geo: G, days, moved } of variants) for (const day of days) {
   for (let i = 1; i < day.stops.length; i++) {
     const mode = trip.modes[day.stops[i].mode];
-    const profile = mode && PROFILE[mode.routeMode];
-    if (!profile) continue;
+    const touch = moved && (day.stops[i - 1].place === moved || day.stops[i].place === moved);
+    const profiles = touch ? ['car', 'foot'] : [mode && PROFILE[mode.routeMode]].filter(Boolean);
+    for (const profile of profiles) jobs.push({ label, G, day, i, profile });
+  }
+}
+for (const { label, G, day, i, profile } of jobs) {
+  {
     const a = G[day.stops[i - 1].place];
     const b = G[day.stops[i].place];
-    if (!a || !b) { if (label) continue; console.warn('좌표 없음', day.day, i); continue; }
+    if (!a || !b) { console.warn('좌표 없음', label, day.day, i); continue; }
     const key = osmKey(profile, a, b);
     used.add(key);
     if (out[key]) continue;

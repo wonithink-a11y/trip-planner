@@ -890,14 +890,36 @@ function applyLodgingPlaces() {
     delete state.gPlaceCoords[slot];
   });
 }
+const currentChoices = () => Object.fromEntries(lodgingSlots().map(([slot]) => [slot, lodgingChoice(slot)]));
+/** 숙소 선택(choices)에 맞는 그날 기본 일정. 선택지에 따로 짠 일정이 있으면 그것을 쓰고,
+ *  기본 숙소가 아닌 숙소에 닿는 구간은 거리에 맞춰 이동수단을 고친다(먼 도보 → 우버, 가까운 우버·대중교통 → 도보) */
+function baseDayFor(d0, choices) {
+  let d = clone(d0);
+  daySlots(d.day).forEach((slot) => {
+    const v = state.trip.lodging[slot].options[choices[slot]].days?.[d.day];
+    if (v) d = { ...d, ...clone(v) };
+  });
+  const moved = new Set(daySlots(d.day).filter((slot) => choices[slot] !== state.trip.lodging[slot].default));
+  if (moved.size) {
+    const co = (id) => { const L = state.trip.lodging[id]; if (L) { const o = L.options[choices[id]].place; return { lat: o.lat, lng: o.lng }; } return coordOf(id); };
+    d.stops.forEach((b, i) => {
+      if (i === 0) return;
+      const a = d.stops[i - 1];
+      if (!moved.has(a.place) && !moved.has(b.place)) return;
+      const ca = co(a.place), cb = co(b.place); if (!ca || !cb) return;
+      const m = distM(ca, cb);
+      if (b.mode === 'walk' && m > 1300) b.mode = 'uber'; // 직선 1.3km ≈ 걸어서 20분 넘음
+      else if (b.mode === 'uber' && m <= 1200) b.mode = 'walk';
+      else if (b.mode === 'transit' && m <= 800) { b.mode = 'walk'; delete b.transitModes; }
+    });
+  }
+  return d;
+}
 function buildDays() {
   applyLodgingPlaces();
+  const choices = currentChoices();
   state.trip.days = state.defaultDays.map((d0) => {
-    let d = clone(d0);
-    daySlots(d.day).forEach((slot) => {
-      const v = state.trip.lodging[slot].options[lodgingChoice(slot)].days?.[d.day];
-      if (v) d = { ...d, ...clone(v) };
-    });
+    const d = baseDayFor(d0, choices);
     state.baseDays[d.day] = clone(d.stops);
     // 편집은 "일차@숙소선택"별로 따로 저장. 예전 형식("일차")은 기본 숙소일 때만 쓴다
     const ed = state.edits.days[editKey(d.day)] || (isDefaultLodging(d.day) ? state.edits.days[String(d.day)] : null);
@@ -944,11 +966,12 @@ async function carLeg(a, b) {
 /** 숙소 선택지별 우버 추정 합계(그 숙소를 쓰는 날, 편집 전 기본 일정 기준) */
 async function optionUber(slot, key) {
   const o = state.trip.lodging[slot].options[key];
+  const choices = { ...currentChoices(), [slot]: key };
   const co = (id) => (id === slot ? { lat: o.place.lat, lng: o.place.lng } : state.geo[id] || coordOf(id));
   let sum = 0;
   for (const d0 of state.defaultDays) {
     if (!daySlots(d0.day).includes(slot)) continue;
-    const stops = o.days?.[d0.day]?.stops || d0.stops;
+    const stops = baseDayFor(d0, choices).stops;
     for (let i = 1; i < stops.length; i++) {
       if (stops[i].mode !== 'uber') continue;
       const a = co(stops[i - 1].place), b = co(stops[i].place); if (!a || !b) continue;
@@ -956,6 +979,10 @@ async function optionUber(slot, key) {
     }
   }
   return sum;
+}
+function daysOfSlot(slot) {
+  const n = state.defaultDays.filter((d) => daySlots(d.day).includes(slot)).map((d) => d.day);
+  return n.length > 1 ? `${n[0]}~${n[n.length - 1]}일차` : `${n[0]}일차`;
 }
 function lodgingPickHTML(day) {
   return daySlots(day.day).map((slot) => {
@@ -970,13 +997,13 @@ function lodgingCompareHTML() {
     const cards = Object.entries(L.options).map(([k, o]) => {
       const c = lodgingCost(slot, k);
       const q = state.quotes[`${slot}:${k}`];
-      const alts = (o.alts || []).map((a) => `<li><b>${esc(a.name)}</b> <span class="num">1박 $${a.nightlyUSD}</span> · ★${a.rating} (${a.reviews})${a.note ? ` · ${esc(a.note)}` : ''}<div class="links">${hotelLinks(a.name, `${a.name}, ${o.place.area || ''} CA`, L)}</div></li>`).join('');
+      const alts = (o.alts || []).map((a) => `<li><b>${esc(a.name)}</b> <span class="num">1박 $${a.nightlyUSD}</span> · ★${a.rating.toFixed(1)} (${a.reviews})${a.note ? ` · ${esc(a.note)}` : ''}<div class="links">${hotelLinks(a.name, `${a.name}, ${o.place.area || ''} CA`, L)}</div></li>`).join('');
       return `<article class="lodge${k === cur ? ' on' : ''}">
         <div class="lodge-head"><div><b>${esc(o.title)}</b><span>${esc(o.place.name)}</span></div>
           ${k === cur ? '<span class="lodge-badge">지금 일정</span>' : `<button type="button" class="btn-ghost sm" data-lodging-set="${esc(slot)}:${esc(k)}">이 숙소로 일정 보기</button>`}</div>
         <dl class="lodge-nums">
           <div><dt>1박</dt><dd class="num">${o.nightlyUSD != null ? `$${o.nightlyUSD}` : '미확인'}</dd></div>
-          <div><dt>평점</dt><dd class="num">★${o.rating ?? '—'} <small>(${o.reviews ?? 0})</small></dd></div>
+          <div><dt>평점</dt><dd class="num">★${o.rating != null ? o.rating.toFixed(1) : '—'} <small>(${o.reviews ?? 0})</small></dd></div>
           <div><dt>${L.nights}박${c.src === 'quote' ? ' 견적' : '+세금'}</dt><dd class="num">${c.total != null ? `${c.src === 'estimate' ? '약 ' : ''}$${c.total}` : '—'}</dd></div>
           <div><dt>우버(추정)</dt><dd class="num" data-opt-uber="${esc(slot)}:${esc(k)}">…</dd></div>
           <div><dt>합계</dt><dd class="num" data-opt-total="${esc(slot)}:${esc(k)}">…</dd></div>
@@ -989,7 +1016,7 @@ function lodgingCompareHTML() {
     }).join('');
     return `<section class="lodging" aria-label="숙소 비교"><h3>숙소 비교: ${esc(L.label)} <small>${ci.m}/${ci.d}~${co.m}/${co.d}, ${L.guests}명</small></h3>
       <div class="lodge-list">${cards}</div>
-      <p class="hint">${esc(L.priceNote || '')}. 세금은 지역 세율로 더한 추정이에요. 우버는 앱의 가정 단가로 1~3일차 기본 일정만 계산했어요. 숙소를 바꾸면 그 숙소 주변 동선으로 1·3일차 일정이 바뀌고, 편집한 내용은 숙소별로 따로 저장돼요.</p></section>`;
+      <p class="hint">${esc(L.priceNote || '')}. 세금은 지역 세율로 더한 추정이에요. 우버는 앱의 가정 단가로, 이 숙소에 묵는 날(${daysOfSlot(slot)})의 기본 일정만 계산했어요. 숙소를 바꾸면 그 숙소에 맞춰 일정과 이동수단이 바뀌고, 편집한 내용은 숙소별로 따로 저장돼요.</p></section>`;
   }).join('');
 }
 function updateLodgingNums() {
@@ -1188,19 +1215,21 @@ function exportTripJSON() {
     const x = daySlots(d.day).length ? clone(state.defaultDays.find((d0) => d0.day === d.day)) : clone(d);
     delete x.edited; delete x.baseChanged; return x;
   });
-  lodgingSlots().forEach(([slot, L]) => {
-    delete t.places[slot]; // 숙소 슬롯 장소는 lodging에서 채운다
-    Object.keys(L.options).forEach((k) => t.days.forEach((d) => {
-      if (!daySlots(d.day).includes(slot)) return;
-      const ed = state.edits.days[`${d.day}@${slot}=${k}`] || (k === L.default ? state.edits.days[String(d.day)] : null);
-      if (!ed) return;
-      if (k === L.default) d.stops = clone(ed.stops);
-      else {
-        const o = t.lodging[slot].options[k]; o.days = o.days || {};
-        o.days[d.day] = { title: o.days[d.day]?.title || d.title, stops: clone(ed.stops) };
-      }
-    }));
+  lodgingSlots().forEach(([slot]) => { delete t.places[slot]; }); // 숙소 장소는 lodging에서 채운다
+  // 편집 키 "일차@슬롯=선택,…": 모두 기본 숙소면 기본 일정에, 기본이 아닌 숙소가 하나면 그 선택지의 days에 넣는다.
+  // 기본이 아닌 숙소가 둘 이상인 조합(예: 3일차 팰로앨토+피셔맨스 워프)은 trip.json 형식으로 나타낼 수 없어 건너뛴다
+  let skipped = 0;
+  Object.entries(state.edits.days).forEach(([key, ed]) => {
+    const [dayStr, sig] = key.split('@');
+    const d = t.days.find((x) => String(x.day) === dayStr); if (!d) return;
+    const picks = (sig ? sig.split(',') : []).map((x) => x.split('=')).filter(([slot, k]) => t.lodging[slot] && k !== t.lodging[slot].default);
+    if (!picks.length) { d.stops = clone(ed.stops); return; }
+    if (picks.length > 1) { skipped++; return; }
+    const [slot, k] = picks[0];
+    const o = t.lodging[slot].options[k]; o.days = o.days || {};
+    o.days[d.day] = { title: o.days[d.day]?.title || d.title, stops: clone(ed.stops) };
   });
+  if (skipped) toast(`숙소를 두 곳 다 바꾼 날의 편집 ${skipped}건은 trip.json에 넣지 못했어요`);
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify(t, null, 2) + '\n'], { type: 'application/json' }));
   a.download = 'trip.json'; a.click();
@@ -1289,7 +1318,7 @@ function updateOverview() {
     <div><dt>입장료</dt><dd>${fmtUSD(round2(T.adm))}</dd></div>`;
   let lodg = 0; const lodgNames = [];
   lodgingSlots().forEach(([slot, L]) => { const c = lodgingCost(slot, lodgingChoice(slot)); if (c.total != null) { lodg += c.total; lodgNames.push(L.label); } });
-  const notes = [`<li class="total">${state.settings.people}명 합계 <b class="num">${fmtUSD(round2(T.transport + T.adm + lodg))}</b><span class="muted">${lodg ? `${lodgNames.map(esc).join(', ')} 숙박 ${fmtUSD(lodg)} 포함. SF 숙박, ` : '숙박, '}항공, 식비 제외</span></li>`];
+  const notes = [`<li class="total">${state.settings.people}명 합계 <b class="num">${fmtUSD(round2(T.transport + T.adm + lodg))}</b><span class="muted">${lodg ? `숙박(${lodgNames.map(esc).join(', ')}) ${fmtUSD(lodg)} 포함. ` : '숙박, '}항공, 식비 제외</span></li>`];
   if (T.pending) notes.push(`<li>경로 계산 중, 남은 구간 ${T.pending}</li>`);
   if (T.unknown) notes.push(`<li class="caution-text">경로 미확인 ${T.unknown}구간은 이동 합계에서 빠졌어요</li>`);
   if (T.estimated) notes.push('<li>우버 요금은 가정 단가로 추정했어요</li>');
