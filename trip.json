@@ -11,7 +11,6 @@
   },
   "places": {
     "sfo": {"name": "SFO 공항(국제선 터미널)", "query": "San Francisco International Airport International Terminal", "area": "공항"},
-    "hotelSJ": {"name": "산호세 호텔(후보)", "query": "Hyatt Place San Jose Downtown", "type": "hotel", "area": "산호세"},
     "hotelSF": {"name": "SF 호텔(후보)", "query": "Handlery Union Square Hotel, San Francisco", "type": "hotel", "area": "SF 유니언스퀘어"},
     "tech": {"name": "The Tech Interactive", "query": "The Tech Interactive, San Jose", "feeUSD": 38, "area": "산호세", "stay": 150},
     "sanpedro": {"name": "산 페드로 스퀘어", "query": "San Pedro Square Market, San Jose", "area": "산호세", "stay": 75},
@@ -50,7 +49,53 @@
     "unionsq": {"name": "유니언 스퀘어", "query": "Union Square, San Francisco", "feeUSD": 0, "area": "SF 유니언스퀘어", "stay": 60},
     "yerba": {"name": "예르바 부에나 가든", "query": "Yerba Buena Gardens, San Francisco", "feeUSD": 0, "area": "SF 소마", "stay": 45},
     "dolores": {"name": "미션 돌로레스 공원", "query": "Mission Dolores Park, San Francisco", "feeUSD": 0, "area": "SF 미션", "stay": 45},
-    "santanarow": {"name": "산타나 로", "query": "Santana Row, San Jose", "area": "산호세", "stay": 90}
+    "santanarow": {"name": "산타나 로", "query": "Santana Row, San Jose", "area": "산호세", "stay": 90},
+    "univave": {"name": "유니버시티 애비뉴", "query": "University Avenue, Palo Alto", "area": "팰로앨토", "stay": 75},
+    "stanfordmall": {"name": "스탠퍼드 쇼핑센터", "query": "Stanford Shopping Center, Palo Alto", "area": "팰로앨토", "stay": 120},
+    "paCaltrain": {"name": "팰로앨토 Caltrain역", "query": "Palo Alto Caltrain Station", "area": "팰로앨토", "stay": 20},
+    "castro": {"name": "카스트로 스트리트", "query": "Castro Street & Villa Street, Mountain View", "area": "마운틴뷰", "stay": 75},
+    "mvCaltrain": {"name": "마운틴뷰 Caltrain역", "query": "Mountain View Caltrain Station", "area": "마운틴뷰", "stay": 20}
+  },
+  "lodging": {
+    "hotelSJ": {"label": "실리콘밸리 2박", "checkin": "2027-02-13", "checkout": "2027-02-15", "nights": 2, "guests": 3, "default": "sj", "priceNote": "Google 호텔에서 2026-12-02에 조회한 2027-02-13~15, 성인 3명 1박 요금(필수 수수료 포함, 세금 별도). 예약 전 다시 확인", "options": {
+      "sj": {"title": "산호세 다운타운", "place": {"name": "TownePlace Suites 산호세 다운타운", "query": "TownePlace Suites by Marriott San Jose Downtown, 495 W San Carlos St, San Jose", "lat": 37.32605, "lng": -121.89837, "area": "산호세"}, "nightlyUSD": 201, "rating": 4.5, "reviews": 119, "taxRate": 0.16, "perks": "무료 조식, 객실 주방, 디리돈역까지 걸어서 7분", "alts": [{"name": "Hyatt Place San Jose/Downtown", "nightlyUSD": 269, "rating": 4.0, "reviews": "2.1K", "note": "더블 침대 2개"}], "summary": "테크 뮤지엄·산 페드로 스퀘어를 걸어서. 스탠퍼드·구글까지는 우버로 20~35분"},
+      "pa": {"title": "팰로앨토 (스탠퍼드 근처)", "place": {"name": "Sheraton Palo Alto", "query": "Sheraton Palo Alto Hotel, 625 El Camino Real, Palo Alto", "lat": 37.44158, "lng": -122.16377, "area": "팰로앨토"}, "nightlyUSD": 263, "rating": 4.1, "reviews": "2.1K", "taxRate": 0.155, "perks": "Caltrain역·쇼핑센터 바로 옆, 유니버시티 애비뉴까지 걸어서 5분", "alts": [{"name": "Homewood Suites by Hilton Palo Alto", "nightlyUSD": 156, "rating": 4.4, "reviews": 868, "note": "무료 조식, 스위트. 엘 카미노 남쪽이라 걸어서 다니기 어려움"}, {"name": "Dinah's Garden Hotel", "nightlyUSD": 227, "rating": 4.5, "reviews": "1.2K", "note": "정원형 호텔"}], "summary": "스탠퍼드까지 차로 7분. 3일차 테크 뮤지엄 대신 스탠퍼드 쇼핑센터, 팰로앨토역에서 Caltrain", "days": {
+        "1": {"title": "도착·팰로앨토 휴식", "stops": [
+          {"place": "sfo", "time": null, "mode": null, "note": "도착 시각은 항공편 확정 후 입력"},
+          {"place": "hotelSJ", "time": null, "mode": "uber", "stay": 0, "note": "짐 맡기기, 체크인 후 휴식"},
+          {"place": "univave", "time": "18:00", "mode": "walk", "note": "저녁. 식당이 모여 있는 거리"},
+          {"place": "hotelSJ", "time": null, "mode": "walk"}
+        ]},
+        "3": {"title": "스탠퍼드 쇼핑센터 후 SF로", "stops": [
+          {"place": "hotelSJ", "time": "09:45", "mode": null, "note": "체크아웃 후 짐 보관"},
+          {"place": "stanfordmall", "time": "10:00", "mode": "walk", "note": "쇼핑·점심"},
+          {"place": "hotelSJ", "time": null, "mode": "walk", "stay": 15, "note": "짐 찾기"},
+          {"place": "paCaltrain", "time": null, "mode": "walk", "note": "Caltrain 공휴일 시간표 확인"},
+          {"place": "caltrainSF", "time": null, "mode": "transit", "note": "Caltrain", "transitModes": ["RAIL"]},
+          {"place": "hotelSF", "time": null, "mode": "uber", "stay": 90, "note": "짐 때문에 우버. 체크인 후 휴식"},
+          {"place": "unionsq", "time": null, "mode": "walk", "note": "저녁 산책·식사"},
+          {"place": "hotelSF", "time": null, "mode": "walk"}
+        ]}
+      }},
+      "mv": {"title": "마운틴뷰 (구글 근처)", "place": {"name": "Hampton Inn & Suites Mountain View", "query": "Hampton Inn & Suites Mountain View, 390 Moffett Blvd, Mountain View", "lat": 37.39878, "lng": -122.07572, "area": "마운틴뷰"}, "nightlyUSD": 180, "rating": 4.2, "reviews": "1.1K", "taxRate": 0.1, "perks": "무료 조식·주차. 최저가는 킹 스튜디오(3인). 퀸 2개 방은 더 비쌀 수 있음", "alts": [{"name": "Residence Inn Palo Alto Mountain View", "nightlyUSD": 156, "rating": 4.1, "reviews": 936, "note": "무료 조식, 객실 주방"}, {"name": "Hyatt Centric Mountain View", "nightlyUSD": 257, "rating": 4.3, "reviews": 556, "note": "4성"}], "summary": "구글까지 차로 6분. 카스트로 스트리트·Caltrain역까지 걸어서. 3일차 테크 뮤지엄 대신 카스트로 스트리트 브런치", "days": {
+        "1": {"title": "도착·마운틴뷰 휴식", "stops": [
+          {"place": "sfo", "time": null, "mode": null, "note": "도착 시각은 항공편 확정 후 입력"},
+          {"place": "hotelSJ", "time": null, "mode": "uber", "stay": 0, "note": "짐 맡기기, 체크인 후 휴식"},
+          {"place": "castro", "time": "18:00", "mode": "walk", "note": "저녁. 식당이 모여 있는 거리"},
+          {"place": "hotelSJ", "time": null, "mode": "walk"}
+        ]},
+        "3": {"title": "카스트로 스트리트 브런치 후 SF로", "stops": [
+          {"place": "hotelSJ", "time": "09:45", "mode": null, "note": "체크아웃 후 짐 보관"},
+          {"place": "castro", "time": "10:00", "mode": "walk", "stay": 120, "note": "브런치·카페"},
+          {"place": "hotelSJ", "time": null, "mode": "walk", "stay": 15, "note": "짐 찾기"},
+          {"place": "mvCaltrain", "time": null, "mode": "walk", "note": "Caltrain 공휴일 시간표 확인"},
+          {"place": "caltrainSF", "time": null, "mode": "transit", "note": "Caltrain", "transitModes": ["RAIL"]},
+          {"place": "hotelSF", "time": null, "mode": "uber", "stay": 90, "note": "짐 때문에 우버. 체크인 후 휴식"},
+          {"place": "unionsq", "time": null, "mode": "walk", "note": "저녁 산책·식사"},
+          {"place": "hotelSF", "time": null, "mode": "walk"}
+        ]}
+      }}
+    } }
   },
   "checklist": [
     "항공권 예약 후 도착·출발 시각을 1일차·8일차에 반영",
@@ -67,12 +112,22 @@
     "요금·운영시간 출발 전 재확인(2026년 조회값)",
     "우천 대비(2월 SFO 최고 16℃ / 최저 9℃)"
   ],
+  "extras": [
+    "숙박세: 위 요금에 세금이 따로 붙음(마운틴뷰 10%, 팰로앨토 15.5%, 산호세·SF 약 14~16%)",
+    "체크인 때 보증금(신용카드 가승인) 1박 $50~100 정도. 체크아웃 뒤 풀림",
+    "팁: 식당 18~22%(계산서에 서비스료가 이미 있으면 생략), 우버는 앱에서 선택(보통 10~20%), 객실 청소 1박 $3~5, 짐 들어주면 1개 $1~2",
+    "SF 식당은 직원 복지 명목의 추가요금(3~6%)을 따로 붙이는 곳이 있음. 메뉴판 아래 확인",
+    "식당·쇼핑 판매세 약 9%가 가격표에 없고 계산할 때 붙음",
+    "우버: 경기 끝난 직후·비 오는 날은 할증. 체이스 센터에서는 T선(대중교통)이 안정적",
+    "워리어스 재판매 표는 결제 단계에서 수수료가 크게 붙음. 최종 금액으로 비교",
+    "주차비: 차를 빌리지 않으면 없음(SF 호텔 주차는 1박 $50 이상)"
+  ],
   "days": [
     {"day": 1, "date": "2027-02-13", "title": "도착·산호세 휴식", "stops": [
       {"place": "sfo", "time": null, "mode": null, "note": "도착 시각은 항공편 확정 후 입력"},
       {"place": "hotelSJ", "time": null, "mode": "uber", "stay": 0, "note": "짐 맡기기, 체크인 후 휴식"},
-      {"place": "sanpedro", "time": "18:00", "mode": "walk", "note": "저녁. 푸드홀이라 각자 메뉴 고르기 쉬움"},
-      {"place": "hotelSJ", "time": null, "mode": "walk"}
+      {"place": "sanpedro", "time": "18:00", "mode": "uber", "note": "저녁. 푸드홀이라 각자 메뉴 고르기 쉬움. 숙소에서 걸으면 22분이라 우버"},
+      {"place": "hotelSJ", "time": null, "mode": "uber"}
     ] },
     {"day": 2, "date": "2027-02-14", "title": "스탠퍼드·컴퓨터역사박물관", "stops": [
       {"place": "hotelSJ", "time": "10:00", "mode": null},
@@ -86,8 +141,8 @@
       {"place": "hotelSJ", "time": "09:45", "mode": null, "note": "체크아웃 후 짐 보관"},
       {"place": "tech", "time": "10:00", "mode": "walk", "note": "공휴일(대통령의 날) 운영시간 확인"},
       {"place": "sanpedro", "time": null, "mode": "walk", "stay": 60, "note": "점심"},
-      {"place": "hotelSJ", "time": null, "mode": "walk", "stay": 15, "note": "짐 찾기"},
-      {"place": "diridon", "time": null, "mode": "uber", "note": "Caltrain 공휴일 시간표 확인"},
+      {"place": "hotelSJ", "time": null, "mode": "uber", "stay": 15, "note": "짐 찾기. 걸으면 22분이라 우버"},
+      {"place": "diridon", "time": null, "mode": "walk", "note": "걸어서 7분. Caltrain 공휴일 시간표 확인"},
       {"place": "caltrainSF", "time": null, "mode": "transit", "note": "Caltrain", "transitModes": ["RAIL"]},
       {"place": "hotelSF", "time": null, "mode": "uber", "stay": 90, "note": "짐 때문에 우버. 체크인 후 휴식"},
       {"place": "unionsq", "time": null, "mode": "walk", "note": "저녁 산책·식사"},
