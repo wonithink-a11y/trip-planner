@@ -173,7 +173,7 @@
     "The Tech Interactive 2/15(공휴일) 운영시간",
     "Caltrain 공휴일(2/15) 시간표",
     "케이블카 요금·1일 교통권",
-    "과학아카데미 개관 시각, 재패니즈 티 가든 요금",
+    "SFMOMA 2/18(목) 개관 시각, 재패니즈 티 가든 요금",
     "익스플로라토리움 2/18 낮 운영시간·요금(목요일 밤 After Dark는 18세 이상)",
     "소살리토 페리 시간표",
     "요금·운영시간 출발 전 재확인(2026년 조회값)",
@@ -225,18 +225,17 @@
       {"place": "hotelSF", "time": null, "mode": "transit"}
     ] },
     {"day": 5, "date": "2027-02-17", "title": "골든게이트 파크·워리어스 경기", "stops": [
-      {"place": "hotelSF", "time": "09:15", "mode": null},
-      {"place": "academy", "time": "09:45", "mode": "uber", "note": "점심은 관내 카페. 개관 시각 확인"},
-      {"place": "deyoung", "time": null, "mode": "walk"},
+      {"place": "hotelSF", "time": "09:30", "mode": null},
+      {"place": "deyoung", "time": "10:00", "mode": "uber", "note": "과학아카데미는 후보로 뺌(바로 옆, 필요하면 앱에서 추가)"},
       {"place": "teagarden", "time": null, "mode": "walk", "note": "요금 확인"},
       {"place": "hotelSF", "time": null, "mode": "uber", "stay": 90, "note": "경기 전 호텔에서 쉬기"},
       {"place": "chase", "time": "18:00", "mode": "transit", "leave": "21:30", "note": "워리어스 vs 펠리컨스 19:00(티켓 판매처 기준, 공식 일정 확인). 유니언스퀘어에서 T선(센트럴 서브웨이)"},
       {"place": "hotelSF", "time": null, "mode": "transit"}
     ] },
-    {"day": 6, "date": "2027-02-18", "title": "익스플로라토리움·페리빌딩·차이나타운", "stops": [
+    {"day": 6, "date": "2027-02-18", "title": "익스플로라토리움·SFMOMA·차이나타운", "stops": [
       {"place": "hotelSF", "time": "09:30", "mode": null},
       {"place": "explo", "time": "10:00", "mode": "uber", "note": "낮 운영시간·요금 확인. 목요일 밤(After Dark)은 18세 이상"},
-      {"place": "ferry", "time": null, "mode": "walk", "note": "점심(푸드 마켓)"},
+      {"place": "sfmoma", "time": "13:00", "mode": "uber", "note": "목요일 12시 개관 확인. 점심 후 입장"},
       {"place": "chinatown", "time": null, "mode": "walk"},
       {"place": "hotelSF", "time": null, "mode": "walk"}
     ] },
