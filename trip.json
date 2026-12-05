@@ -174,7 +174,6 @@
     "Caltrain 공휴일(2/15) 시간표",
     "케이블카 요금·1일 교통권",
     "SFMOMA 2/18(목) 개관 시각, 재패니즈 티 가든 요금",
-    "익스플로라토리움 2/18 낮 운영시간·요금(목요일 밤 After Dark는 18세 이상)",
     "소살리토 페리 시간표",
     "요금·운영시간 출발 전 재확인(2026년 조회값)",
     "우천 대비(2월 SFO 최고 16℃ / 최저 9℃)"
@@ -232,10 +231,10 @@
       {"place": "chase", "time": "18:00", "mode": "transit", "leave": "21:30", "note": "워리어스 vs 펠리컨스 19:00(티켓 판매처 기준, 공식 일정 확인). 유니언스퀘어에서 T선(센트럴 서브웨이)"},
       {"place": "hotelSF", "time": null, "mode": "transit"}
     ] },
-    {"day": 6, "date": "2027-02-18", "title": "익스플로라토리움·SFMOMA·차이나타운", "stops": [
-      {"place": "hotelSF", "time": "09:30", "mode": null},
-      {"place": "explo", "time": "10:00", "mode": "uber", "note": "낮 운영시간·요금 확인. 목요일 밤(After Dark)은 18세 이상"},
-      {"place": "sfmoma", "time": "13:00", "mode": "uber", "note": "목요일 12시 개관 확인. 점심 후 입장"},
+    {"day": 6, "date": "2027-02-18", "title": "SFMOMA·예르바 부에나·차이나타운", "stops": [
+      {"place": "hotelSF", "time": "11:30", "mode": null, "note": "늦은 아침. 호텔이 유니언 스퀘어면 SFMOMA까지 도보 15분"},
+      {"place": "sfmoma", "time": "12:30", "mode": "walk", "note": "목요일 12시 개관 확인. 점심 후 입장"},
+      {"place": "yerba", "time": null, "mode": "walk", "note": "SFMOMA 바로 앞 정원에서 쉬기"},
       {"place": "chinatown", "time": null, "mode": "walk"},
       {"place": "hotelSF", "time": null, "mode": "walk"}
     ] },
