@@ -457,3 +457,11 @@ input:not([type="checkbox"]):not([type="radio"]), select { border-color: var(--l
 .near-filter select { font: inherit; padding: 2px 6px; }
 .near-load { margin-top: 8px; }
 #btnSettings.alert { outline: 2px solid #d93025; outline-offset: 2px; }
+
+.dom { display: grid; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line-2); font-size: 13px; }
+.dom > b { font-weight: 500; font-size: 14px; }
+.dom-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.dom label { display: grid; gap: 4px; color: var(--text-3); }
+.dom select, .dom input { font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--line-2); border-radius: 8px; padding: 8px 10px; min-width: 0; }
+.dom-calc { margin: 0; color: var(--text-2); }
+.dom .links { display: flex; flex-wrap: wrap; gap: 4px 14px; }
