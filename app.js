@@ -10,7 +10,7 @@ const LS = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* 저장 불가 환경 */ } },
   del(k) { try { localStorage.removeItem(k); } catch { /* noop */ } },
 };
-const KEY = { wx: 'tp.weather.v1', checks: 'tp.checks.v1', transit: 'tp.transitRoutes.v1', settings: 'tp.settings.v1', fares: 'tp.fares.v1', osm: 'tp.osmRoutes.v1', gplaces: 'tp.gPlaces.v1', day: 'tp.day.v1', mapBig: 'tp.mapBig.v1', nearby: 'tp.nearby.v1', minRating: 'tp.minRating.v1', gUsage: 'tp.gUsage.v1', edits: 'tp.edits.v1', lodging: 'tp.lodging.v1', quotes: 'tp.lodgingQuotes.v1', fx: 'tp.fx.v1', customLodging: 'tp.customLodging.v1' };
+const KEY = { wx: 'tp.weather.v1', checks: 'tp.checks.v1', transit: 'tp.transitRoutes.v1', settings: 'tp.settings.v1', fares: 'tp.fares.v1', osm: 'tp.osmRoutes.v1', gplaces: 'tp.gPlaces.v1', day: 'tp.day.v1', mapBig: 'tp.mapBig.v1', nearby: 'tp.nearby.v1', minRating: 'tp.minRating.v1', gUsage: 'tp.gUsage.v1', edits: 'tp.edits.v1', lodging: 'tp.lodging.v1', quotes: 'tp.lodgingQuotes.v1', fx: 'tp.fx.v1', customLodging: 'tp.customLodging.v1', resv: 'tp.resv.v1' };
 const DEFAULT_SETTINGS = { people: 3, engine: 'auto', apiKey: '', currency: 'USD', fxManual: null, uber: { base: 3, mile: 2, min: 0.4, floor: 10 } };
 const GPLACE_COORD_TTL = 30 * 864e5; // Google 좌표는 30일까지만 보관 (Place ID는 무기한 허용)
 
@@ -713,6 +713,7 @@ function renderDay() {
         ${s.note ? `<div class="note${isCaution(s.note) ? ' caution' : ''}">${esc(s.note)}</div>` : ''}
         <div class="eta" data-eta="${idx}"></div>
         ${guideOf(s.place) ? `<button type="button" class="guide-btn" data-guide="${esc(s.place)}" aria-expanded="${state.openGuides.has(s.place)}">볼 것·주의할 것${icon(state.openGuides.has(s.place) ? 'up' : 'down', 14)}</button>${state.openGuides.has(s.place) ? guideHTML(s.place) : ''}` : ''}
+        ${resvBtnHTML(resvKey(day, s.place))}
         ${ed ? editRowHTML(day, idx) : ''}</div>
       <span class="time" data-time="${idx}"></span>
     </li>`);
@@ -761,6 +762,29 @@ function sourceNote(seg) {
   if (seg.source === 'transitous') return seg.asOf ? '같은 요일 시간표 기준' : '';
   return '';
 }
+/** 이동 구간의 직선에서 가까운 곳(마트·식당 후보)을 찾는다. 호출·요금 없음, data/nearby.json만 쓴다 */
+const VIA_MAX_M = 300, VIA_MIN_SEG_M = 400;
+function viaCandidates(seg) {
+  const day = state.trip.days[state.dayIdx];
+  const a = coordOf(seg.from), b = coordOf(seg.to);
+  if (!day || !a || !b || seg.i >= 1000 || !['DRIVE', 'WALK'].includes(seg.mode?.routeMode)) return []; // 열차·버스 구간은 중간에 내릴 수 없어 제외
+  const k = Math.cos(((a.lat + b.lat) / 2) * Math.PI / 180), R = 111320;
+  const ax = a.lng * k * R, ay = a.lat * R, dx = b.lng * k * R - ax, dy = b.lat * R - ay, len2 = dx * dx + dy * dy;
+  if (Math.sqrt(len2) < VIA_MIN_SEG_M) return [];
+  const used = day.stops.map((x) => coordOf(x.place)).filter(Boolean);
+  return (state.nearby || []).map((n) => {
+    if (used.some((c) => distM(c, n) < 30)) return null;
+    const t = ((n.lng * k * R - ax) * dx + (n.lat * R - ay) * dy) / len2;
+    if (t < -0.05 || t > 1.05) return null;
+    const tt = Math.max(0, Math.min(1, t));
+    const m = Math.hypot(n.lng * k * R - (ax + tt * dx), n.lat * R - (ay + tt * dy));
+    return m <= VIA_MAX_M ? { ...n, m, from: seg.from } : null;
+  }).filter(Boolean).sort((x, y) => x.m - y.m).slice(0, 3);
+}
+function viaHTML(seg) {
+  const list = viaCandidates(seg); if (!list.length) return '';
+  return `<details class="via"><summary>가는 길에 들를 곳 ${list.length}</summary><ul>${list.map((n) => `<li><span class="near-ic" aria-hidden="true">${NEAR_ICON[n.cat] || '·'}</span><span><b>${esc(n.name)}</b> <span class="muted">${NEAR_LABEL[n.cat] || ''} · 길에서 약 ${Math.max(10, Math.round(n.m / 10) * 10)}m</span></span><button type="button" class="btn-ghost sm" data-near-add="${esc(n.id)}" data-near-pos="${seg.i + 1}">여기 들르기</button></li>`).join('')}</ul></details>`;
+}
 function segHTML(seg) {
   const kind = fareKind(seg.modeKey);
   const rail = `<span class="rail${seg.mode.dashed ? ' dash' : ''}${seg.status === 'unknown' ? ' unknown' : ''}"></span>`;
@@ -785,6 +809,7 @@ function segHTML(seg) {
     <div class="seg-card" data-seg-card="${seg.i}">
       <div class="seg-top"><span class="mode">${esc(seg.mode.label)}</span>${stat}${extra}</div>${lines}
       <div class="seg-row">${fareUI}<a class="quiet-link dir" href="${mapsDirURL(seg)}" target="_blank" rel="noopener">${icon('nav', 13)}길찾기</a></div>
+      ${viaHTML(seg)}
     </div></li>`;
 }
 
@@ -798,6 +823,38 @@ function guideHTML(id) {
     <dl>${sec('볼 것', g.see, 'see')}${sec('주의할 것', g.caution, 'caution')}${sec('팁', g.tip, 'tip')}</dl>
     <div class="links"><a class="quiet-link" href="${mapsSearchURL(pl)}" target="_blank" rel="noopener">Google 지도·후기${icon('ext', 12)}</a>${g.web ? `<a class="quiet-link" href="${esc(g.web)}" target="_blank" rel="noopener">공식 사이트${icon('ext', 12)}</a>` : ''}</div>
   </div>`;
+}
+/* ---------------- 예약 메모: 이 기기에만 저장(공개 저장소·공유 링크·trip.json 내보내기에는 넣지 않는다) ---------------- */
+state.openResv = new Set();
+const resvKey = (day, place) => `${day.day}|${place}`;
+const resvOf = (k) => LS.get(KEY.resv, {})[k] || null;
+function resvLabel(k) { const r = resvOf(k); return r && (r.t || r.m) ? `예약 ${r.t ? esc(r.t) : '메모'} 있음` : '예약·메모'; }
+function resvBtnHTML(k) {
+  const open = state.openResv.has(k);
+  return `<button type="button" class="guide-btn resv-btn" data-resv-btn="${esc(k)}" aria-expanded="${open}">${resvLabel(k)}${icon(open ? 'up' : 'down', 14)}</button>${open ? resvFormHTML(k) : ''}`;
+}
+function resvFormHTML(k) {
+  const r = resvOf(k) || {};
+  return `<div class="resv"><label>예약 시각<input type="time" data-resv="t" data-k="${esc(k)}" value="${esc(r.t || '')}" step="300"></label>
+    <label>메모<input type="text" maxlength="200" data-resv="m" data-k="${esc(k)}" value="${esc(r.m || '')}" placeholder="예: 3명, 창가 요청, 확인 메일 확인"></label>
+    <p class="hint">이 기기에만 저장돼요. 공유 링크·trip.json 내보내기에는 들어가지 않아요. 예약번호·여권 정보는 적지 않는 걸 권해요.</p></div>`;
+}
+function toggleResv(k) {
+  if (state.openResv.has(k)) state.openResv.delete(k); else state.openResv.add(k);
+  const btn = [...document.querySelectorAll('[data-resv-btn]')].find((b) => b.dataset.resvBtn === k); if (!btn) return;
+  const open = state.openResv.has(k);
+  btn.setAttribute('aria-expanded', String(open));
+  btn.innerHTML = `${resvLabel(k)}${icon(open ? 'up' : 'down', 14)}`;
+  btn.nextElementSibling?.classList.contains('resv') && btn.nextElementSibling.remove();
+  if (open) btn.insertAdjacentHTML('afterend', resvFormHTML(k));
+}
+function saveResv(input) {
+  const k = input.dataset.k, all = LS.get(KEY.resv, {});
+  const r = { ...(all[k] || {}) }; r[input.dataset.resv] = input.value.trim().slice(0, 200);
+  if (!r.t && !r.m) delete all[k]; else all[k] = { t: r.t || '', m: r.m || '' };
+  LS.set(KEY.resv, all);
+  const btn = [...document.querySelectorAll('[data-resv-btn]')].find((b) => b.dataset.resvBtn === k);
+  if (btn) btn.innerHTML = `${resvLabel(k)}${icon(state.openResv.has(k) ? 'up' : 'down', 14)}`;
 }
 state.openGuides = new Set();
 function toggleGuide(id, openOnly = false) {
@@ -981,7 +1038,7 @@ function nearDist(n) {
   const km = n.m * 1.3 / 1000; // 직선 × 1.3 ≈ 도로 거리 추정
   return km < 1 ? `${Math.round(km * 1000 / 10) * 10}m` : `${km.toFixed(1)}km`;
 }
-function addNearToDay(id) {
+function addNearToDay(id, posArg) {
   const day = state.trip.days[state.dayIdx];
   const n = (state.nearby || []).find((x) => x.id === id); if (!n) return;
   const lat = r5(n.lat), lng = r5(n.lng);
@@ -994,7 +1051,7 @@ function addNearToDay(id) {
   }
   // 가장 가까운 일정 장소 다음에 넣는다(마지막 장소가 가까우면 그 앞에 넣어 숙소 복귀를 마지막으로 유지)
   const idx = day.stops.map((s) => s.place).lastIndexOf(n.from);
-  const pos = idx < 0 ? day.stops.length - 1 : idx >= day.stops.length - 1 ? day.stops.length - 1 : idx + 1;
+  const pos = posArg != null ? posArg : idx < 0 ? day.stops.length - 1 : idx >= day.stops.length - 1 ? day.stops.length - 1 : idx + 1;
   insertStop(day, pid, pos, null);
 }
 /** Google 모드: 식당 후보의 평점·가격대를 불러온다(메모리 보관만, 저장 안 함). */
@@ -1491,6 +1548,9 @@ function addPanelHTML(day) {
     <h3>방문 순서 추천</h3>
     <div class="row"><button type="button" class="btn-ghost" data-act="suggest-order">이동거리가 짧은 순서 찾기</button></div>
     ${orderSugHTML(day)}
+    <h3>다른 일차 일정 가져오기</h3>
+    <div class="row"><select id="copySrc" aria-label="가져올 일차">${state.trip.days.filter((d) => d.day !== day.day).map((d) => `<option value="${d.day}">${d.day}일차 · ${esc(d.title || '')} (${d.stops.filter((x) => placeOf(x.place).type !== 'hotel').length}곳)</option>`).join('')}</select><button type="button" class="btn-ghost" data-act="copy-day">가져오기</button></div>
+    <p class="hint">출발·귀가 숙소는 이 일차 것을 그대로 두고 방문 장소만 가져와요. 되돌리려면 "원래 일정으로".</p>
     <h3>장소 넣기</h3>
     <div class="add-grid">
       <label>장소<select id="addPlace">${opts}</select></label>
@@ -1627,6 +1687,15 @@ function onEditAction(act, idx) {
     if (!r) { toast('순서를 바꿀 장소가 2곳 이상 필요해요'); return; }
     if (r.after >= r.before * 0.98) { state.orderSug = null; toast('지금 순서가 이미 가장 짧아요(직선거리 기준)'); renderDay(); return; }
     state.orderSug = { day: day.day, ...r }; const keep = $('#day').scrollTop; renderDay(); $('#day').scrollTop = keep; return;
+  }
+  if (act === 'copy-day') {
+    const src = state.trip.days.find((d) => String(d.day) === $('#copySrc')?.value); if (!src) return;
+    const mid = src.stops.filter((x) => placeOf(x.place).type !== 'hotel').map((x) => ({ ...clone(x), mode: null }));
+    if (!mid.length) { toast('가져올 방문 장소가 없어요'); return; }
+    if (!confirm(`${day.day}일차의 방문 장소를 ${src.day}일차의 ${mid.length}곳으로 바꿀까요?`)) return;
+    const st = day.stops, head = placeOf(st[0].place).type === 'hotel' ? [st[0]] : [], tail = st.length > 1 && placeOf(st[st.length - 1].place).type === 'hotel' ? [st[st.length - 1]] : [];
+    day.stops = [...head, ...mid, ...tail]; state.orderSug = null;
+    normalizeModes(day); commitDay(day); toast(`${src.day}일차 장소를 가져왔어요`); return;
   }
   if (act === 'close-order') { state.orderSug = null; const keep = $('#day').scrollTop; renderDay(); $('#day').scrollTop = keep; return; }
   if (act === 'apply-order') {
@@ -1971,7 +2040,7 @@ function bindSettings() {
   $('#btnClearFares').addEventListener('click', () => { if (!confirm('입력한 요금을 모두 지울까요?')) return; state.fares = {}; LS.del(KEY.fares); refreshDayNumbers(); toast('입력한 요금을 지웠어요'); });
   $('#btnExport').addEventListener('click', () => {
     const { apiKey, ...settings } = state.settings; // API 키는 파일에 넣지 않는다
-    const data = { app: 'trip-planner', v: 2, exportedAt: new Date().toISOString(), settings, fares: state.fares, checks: LS.get(KEY.checks, {}), edits: state.edits, lodging: state.lodgingSel, quotes: state.quotes, customLodging: state.customLodging };
+    const data = { app: 'trip-planner', v: 2, exportedAt: new Date().toISOString(), settings, fares: state.fares, checks: LS.get(KEY.checks, {}), edits: state.edits, resv: LS.get(KEY.resv, {}), lodging: state.lodgingSel, quotes: state.quotes, customLodging: state.customLodging };
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
     a.download = `trip-planner-data-${todayYMD(state.trip.timezone)}.json`; a.click();
@@ -1988,6 +2057,10 @@ function bindSettings() {
       if (d.lodging) LS.set(KEY.lodging, { ...state.lodgingSel, ...d.lodging });
       if (d.customLodging) LS.set(KEY.customLodging, { ...state.customLodging, ...d.customLodging });
       if (d.quotes) LS.set(KEY.quotes, { ...state.quotes, ...d.quotes });
+      if (d.resv && typeof d.resv === 'object') {
+        const ok = {}; Object.entries(d.resv).forEach(([k, r]) => { if (/^\d+\|[\w-]+$/.test(k) && r && typeof r.t === 'string' && typeof r.m === 'string') ok[k] = { t: r.t.slice(0, 5), m: r.m.slice(0, 200) }; });
+        LS.set(KEY.resv, { ...LS.get(KEY.resv, {}), ...ok });
+      }
       if (d.edits) LS.set(KEY.edits, { days: { ...state.edits.days, ...(d.edits.days || {}) }, places: { ...state.edits.places, ...(d.edits.places || {}) } });
       toast('가져왔어요. 다시 불러올게요'); setTimeout(() => location.reload(), 800);
     } catch { toast('이 앱에서 내보낸 파일이 아니에요'); }
@@ -2033,6 +2106,7 @@ function bindUI() {
       if (act.dataset.act === 'pick') pickSearchHit(+act.dataset.idx); else onEditAction(act.dataset.act, +act.dataset.idx);
       return;
     }
+    const rb = e.target.closest('[data-resv-btn]'); if (rb) { toggleResv(rb.dataset.resvBtn); return; }
     const gb = e.target.closest('[data-guide]'); if (gb) { toggleGuide(gb.dataset.guide); return; }
     if (e.target.closest('a, input, label, select, button, .add-stop, .edit-banner')) return;
     const sgs = e.target.closest('[data-seg-strip]'); if (sgs) { focusSeg(+sgs.dataset.segStrip); return; }
@@ -2047,6 +2121,7 @@ function bindUI() {
     const hs = e.target.closest('[data-hotel-search]'); if (hs) { e.preventDefault(); searchHotels(hs.dataset.hotelSearch, hs.querySelector('input').value); }
   });
   $('#day').addEventListener('change', (e) => {
+    const rv = e.target.closest('[data-resv]'); if (rv) { saveResv(rv); return; }
     const edit = e.target.closest('[data-edit]'); if (edit) { onEditChange(edit); return; }
     const lp = e.target.closest('[data-lodging]'); if (lp) { setLodging(lp.dataset.lodging, lp.value); return; }
     const cp = e.target.closest('[data-cprice]');
@@ -2128,7 +2203,7 @@ async function main() {
 }
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-near-add]');
-  if (b) { e.preventDefault(); addNearToDay(b.dataset.nearAdd); state.view?.map?.closePopup?.(); }
+  if (b) { e.preventDefault(); addNearToDay(b.dataset.nearAdd, b.dataset.nearPos != null ? +b.dataset.nearPos : undefined); state.view?.map?.closePopup?.(); }
 });
 document.addEventListener('click', (e) => { if (e.target.closest('[data-load-ratings]')) loadRatings(); });
 document.addEventListener('change', (e) => {
