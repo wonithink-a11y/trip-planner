@@ -493,6 +493,40 @@ function segPieces(seg) {
   return seg.pieces.filter((pc) => pc.path?.length > 1).map((pc) => ({ path: pc.path, st: pc.walk && seg.mode.routeMode !== 'WALK' ? { color: walk.color, weight: 4, opacity: 0.9, dash: 'dot' } : base }));
 }
 
+/** 겹치는 핀 펼치기: 화면에서 30px 안에 모인 핀을 중심 둘레의 원에 나눠 놓는다(줌에 따라 다시 계산, 실제 좌표는 그대로) */
+const SPREAD_PX = 30;
+function spreadLayout(items, zoom) {
+  const W = 256 * 2 ** zoom, toRad = Math.PI / 180;
+  const px = (it) => ({ x: ((it.lng + 180) / 360) * W, y: (0.5 - Math.log(Math.tan(Math.PI / 4 + (it.lat * toRad) / 2)) / (2 * Math.PI)) * W });
+  const P = items.map(px), par = items.map((_, i) => i);
+  const find = (i) => { while (par[i] !== i) { par[i] = par[par[i]]; i = par[i]; } return i; };
+  for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
+    if (Math.hypot(P[i].x - P[j].x, P[i].y - P[j].y) < SPREAD_PX) par[find(i)] = find(j);
+  }
+  let out = new Map();
+  for (let round = 0; round < 4; round++) { // 펼친 핀이 옆 핀과 다시 겹치면 그 무리까지 묶어 다시 펼친다
+    const groups = new Map(); items.forEach((_, i) => { const r = find(i); if (!groups.has(r)) groups.set(r, []); groups.get(r).push(i); });
+    const F = P.map((q) => ({ ...q }));
+    groups.forEach((idxs) => {
+      if (idxs.length < 2) return;
+      idxs.sort((a, c) => String(items[a].id).localeCompare(String(items[c].id)));
+      const cx = idxs.reduce((t, i) => t + P[i].x, 0) / idxs.length, cy = idxs.reduce((t, i) => t + P[i].y, 0) / idxs.length;
+      const R = Math.max(24, 12 * idxs.length), a0 = idxs.length === 2 ? Math.PI : -Math.PI / 2;
+      idxs.forEach((i, k) => { const a = a0 + (2 * Math.PI * k) / idxs.length; F[i] = { x: cx + R * Math.cos(a), y: cy + R * Math.sin(a) }; });
+    });
+    let merged = false;
+    for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
+      if (find(i) !== find(j) && Math.hypot(F[i].x - F[j].x, F[i].y - F[j].y) < 24) { par[find(i)] = find(j); merged = true; }
+    }
+    out = new Map(items.map((it, i) => {
+      if (F[i].x === P[i].x && F[i].y === P[i].y) return [it.id, { lat: it.lat, lng: it.lng }];
+      const n = Math.PI - (2 * Math.PI * F[i].y) / W;
+      return [it.id, { lat: (Math.atan(Math.sinh(n)) * 180) / Math.PI, lng: (F[i].x / W) * 360 - 180 }];
+    }));
+    if (!merged) break;
+  }
+  return out;
+}
 class LeafletView {
   constructor(el) {
     this.map = L.map(el, { zoomControl: false, attributionControl: true }).setView([37.6, -122.2], 9);
@@ -503,14 +537,20 @@ class LeafletView {
     }).addTo(this.map);
     this.lines = L.layerGroup().addTo(this.map);
     this.pins = L.layerGroup().addTo(this.map);
-    this.segLayers = new Map(); this.markerById = new Map();
+    this.segLayers = new Map(); this.markerById = new Map(); this.items = new Map();
+    this.map.on('zoomend', () => this.relayout());
   }
-  clear() { this.lines.clearLayers(); this.pins.clearLayers(); this.segLayers.clear(); this.markerById.clear(); }
+  clear() { this.lines.clearLayers(); this.pins.clearLayers(); this.segLayers.clear(); this.markerById.clear(); this.items.clear(); }
+  relayout() {
+    const pos = spreadLayout([...this.items.values()], this.map.getZoom());
+    this.markerById.forEach((mk, id) => { const p = pos.get(id); if (p) mk.setLatLng([p.lat, p.lng]); });
+  }
   addMarker(m) {
     const icon = L.divIcon({ className: 'pin-icon', html: markerHTML(m), iconSize: null, iconAnchor: m.small ? [10, 10] : [13, 13] });
     const mk = L.marker([m.lat, m.lng], { icon, zIndexOffset: m.hotel ? 0 : 100, title: m.title }).addTo(this.pins);
     mk.bindPopup(m.popup, { closeButton: false, offset: [0, -8] });
-    this.markerById.set(m.id, mk);
+    this.markerById.set(m.id, mk); this.items.set(m.id, { id: m.id, lat: m.lat, lng: m.lng });
+    clearTimeout(this._rl); this._rl = setTimeout(() => this.relayout(), 0);
   }
   setSeg(seg) {
     const old = this.segLayers.get(seg.i); if (old) old.forEach((l) => this.lines.removeLayer(l));
@@ -559,7 +599,12 @@ class GoogleView {
     this.map = new GMap(el, { center: { lat: 37.6, lng: -122.2 }, zoom: 9, mapId: 'DEMO_MAP_ID', disableDefaultUI: true, zoomControl: true, zoomControlOptions: { position: google.maps.ControlPosition?.RIGHT_TOP }, gestureHandling: 'greedy', clickableIcons: false });
     this.info = new google.maps.InfoWindow();
     this.segLayers = new Map(); this.markers = new Map();
+    this.map.addListener('zoom_changed', () => this.relayout());
     return this;
+  }
+  relayout() {
+    const pos = spreadLayout([...this.markers.entries()].map(([id, r]) => ({ id, lat: r.m.lat, lng: r.m.lng })), this.map.getZoom() || 10);
+    this.markers.forEach((r, id) => { const p = pos.get(id); if (p) r.mk.position = { lat: p.lat, lng: p.lng }; });
   }
   clear() { this.segLayers.forEach((ls) => ls.forEach((l) => l.setMap(null))); this.markers.forEach((m) => (m.map = null)); this.segLayers.clear(); this.markers.clear(); this.info.close(); }
   addMarker(m) {
@@ -569,6 +614,7 @@ class GoogleView {
     const mk = new this.AME({ map: this.map, position: { lat: m.lat, lng: m.lng }, content, title: m.title, zIndex: m.hotel ? 1 : 10 });
     mk.addListener('click', () => { this.info.setContent(m.popup); this.info.open({ map: this.map, anchor: mk }); });
     this.markers.set(m.id, { mk, m });
+    clearTimeout(this._rl); this._rl = setTimeout(() => this.relayout(), 0);
   }
   setSeg(seg) {
     const old = this.segLayers.get(seg.i); if (old) old.forEach((l) => l.setMap(null));
