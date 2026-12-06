@@ -1,0 +1,197 @@
+{
+ "_note": "주변 마트·쇼핑. OpenStreetMap(Nominatim) 검색 결과(© OpenStreetMap contributors, ODbL). 운영시간·재고는 미확인. 카테고리: mart 마트, wholesale 회원제 창고형, clothes 의류, outlet 아울렛",
+ "items": [
+  {
+   "id": "n1",
+   "name": "Trader Joe's (4th St)",
+   "cat": "mart",
+   "lat": 37.785398,
+   "lng": -122.405629,
+   "query": "Trader Joe's, 10, 4th Street, San Francisco, CA"
+  },
+  {
+   "id": "n2",
+   "name": "Target (Mission St)",
+   "cat": "mart",
+   "lat": 37.78463,
+   "lng": -122.403758,
+   "query": "Target, 789, Mission Street, San Francisco, CA"
+  },
+  {
+   "id": "n3",
+   "name": "Whole Foods (4th St)",
+   "cat": "mart",
+   "lat": 37.78115,
+   "lng": -122.399779,
+   "query": "Whole Foods Market, 399, 4th Street, San Francisco, CA"
+  },
+  {
+   "id": "n4",
+   "name": "Trader Joe's (9th St)",
+   "cat": "mart",
+   "lat": 37.770999,
+   "lng": -122.407737,
+   "query": "Trader Joe's, 555, 9th Street, San Francisco, CA"
+  },
+  {
+   "id": "n5",
+   "name": "Trader Joe's (Hyde St)",
+   "cat": "mart",
+   "lat": 37.790769,
+   "lng": -122.41793,
+   "query": "Trader Joe's, 1095, Hyde Street, San Francisco, CA"
+  },
+  {
+   "id": "n6",
+   "name": "Trader Joe's (Bay St)",
+   "cat": "mart",
+   "lat": 37.805481,
+   "lng": -122.41379,
+   "query": "Trader Joe's, 401, Bay Street, San Francisco, CA"
+  },
+  {
+   "id": "n7",
+   "name": "Safeway (Jackson St)",
+   "cat": "mart",
+   "lat": 37.796904,
+   "lng": -122.398542,
+   "query": "Safeway, 145, Jackson Street, San Francisco, CA"
+  },
+  {
+   "id": "n8",
+   "name": "Ross (Market St 799)",
+   "cat": "clothes",
+   "lat": 37.785717,
+   "lng": -122.405524,
+   "query": "Ross, 799, Market Street, San Francisco, CA"
+  },
+  {
+   "id": "n9",
+   "name": "Ross (Market St 901)",
+   "cat": "clothes",
+   "lat": 37.78352,
+   "lng": -122.408356,
+   "query": "Ross, 901, Market Street, San Francisco, CA"
+  },
+  {
+   "id": "n10",
+   "name": "유니클로 (Market St)",
+   "cat": "clothes",
+   "lat": 37.785425,
+   "lng": -122.405941,
+   "query": "Uniqlo, Market Street, San Francisco, CA"
+  },
+  {
+   "id": "n11",
+   "name": "코스트코 샌프란시스코",
+   "cat": "wholesale",
+   "lat": 37.770283,
+   "lng": -122.410861,
+   "query": "Costco, 450, 10th Street, San Francisco, CA"
+  },
+  {
+   "id": "n12",
+   "name": "Trader Joe's (산호세 Coleman Ave)",
+   "cat": "mart",
+   "lat": 37.341021,
+   "lng": -121.909507,
+   "query": "Trader Joe's, 635, Coleman Avenue, San Jose, CA"
+  },
+  {
+   "id": "n13",
+   "name": "Target (산호세 Coleman Ave)",
+   "cat": "mart",
+   "lat": 37.33851,
+   "lng": -121.90441,
+   "query": "Target, 533, Coleman Avenue, San Jose, CA"
+  },
+  {
+   "id": "n14",
+   "name": "Whole Foods (산호세 The Alameda)",
+   "cat": "mart",
+   "lat": 37.332153,
+   "lng": -121.90484,
+   "query": "Whole Foods Market, 777, The Alameda, San Jose, CA"
+  },
+  {
+   "id": "n15",
+   "name": "Safeway (산호세 다운타운)",
+   "cat": "mart",
+   "lat": 37.334555,
+   "lng": -121.887506,
+   "query": "Safeway, Central Place, San Jose, CA"
+  },
+  {
+   "id": "n16",
+   "name": "Trader Joe's (팰로앨토 El Camino)",
+   "cat": "mart",
+   "lat": 37.438455,
+   "lng": -122.157688,
+   "query": "Trader Joe's, 855, El Camino Real, Palo Alto, CA"
+  },
+  {
+   "id": "n17",
+   "name": "Whole Foods (팰로앨토 Emerson St)",
+   "cat": "mart",
+   "lat": 37.442385,
+   "lng": -122.159601,
+   "query": "Whole Foods Market, 774, Emerson Street, Palo Alto, CA"
+  },
+  {
+   "id": "n18",
+   "name": "Nordstrom Rack (팰로앨토 Bayshore)",
+   "cat": "clothes",
+   "lat": 37.46026,
+   "lng": -122.135849,
+   "query": "Nordstrom Rack, 1771, East Bayshore Road, Palo Alto, CA"
+  },
+  {
+   "id": "n19",
+   "name": "Trader Joe's (마운틴뷰 Showers Dr)",
+   "cat": "mart",
+   "lat": 37.40215,
+   "lng": -122.110697,
+   "query": "Trader Joe's, 590, Showers Drive, Mountain View, CA"
+  },
+  {
+   "id": "n20",
+   "name": "Target (마운틴뷰 Showers Dr)",
+   "cat": "mart",
+   "lat": 37.400818,
+   "lng": -122.106033,
+   "query": "Target, 555, Showers Drive, Mountain View, CA"
+  },
+  {
+   "id": "n21",
+   "name": "Whole Foods (마운틴뷰 El Camino)",
+   "cat": "mart",
+   "lat": 37.398898,
+   "lng": -122.110759,
+   "query": "Whole Foods Market, 4800, West El Camino Real, Mountain View, CA"
+  },
+  {
+   "id": "n22",
+   "name": "코스트코 마운틴뷰",
+   "cat": "wholesale",
+   "lat": 37.420956,
+   "lng": -122.095644,
+   "query": "Costco, 1000, North Rengstorff Avenue, Mountain View, CA"
+  },
+  {
+   "id": "n23",
+   "name": "Ross (마운틴뷰 Rengstorff)",
+   "cat": "clothes",
+   "lat": 37.419448,
+   "lng": -122.096088,
+   "query": "Ross, 1030, North Rengstorff Avenue, Mountain View, CA"
+  },
+  {
+   "id": "n24",
+   "name": "그레이트 몰 (밀피타스 아울렛몰)",
+   "cat": "outlet",
+   "lat": 37.415723,
+   "lng": -121.897678,
+   "query": "Great Mall, 572, Great Mall Drive, Milpitas, CA"
+  }
+ ]
+}

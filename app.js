@@ -10,11 +10,12 @@ const LS = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* 저장 불가 환경 */ } },
   del(k) { try { localStorage.removeItem(k); } catch { /* noop */ } },
 };
-const KEY = { wx: 'tp.weather.v1', checks: 'tp.checks.v1', transit: 'tp.transitRoutes.v1', settings: 'tp.settings.v1', fares: 'tp.fares.v1', osm: 'tp.osmRoutes.v1', gplaces: 'tp.gPlaces.v1', day: 'tp.day.v1', mapBig: 'tp.mapBig.v1', edits: 'tp.edits.v1', lodging: 'tp.lodging.v1', quotes: 'tp.lodgingQuotes.v1', fx: 'tp.fx.v1', customLodging: 'tp.customLodging.v1' };
+const KEY = { wx: 'tp.weather.v1', checks: 'tp.checks.v1', transit: 'tp.transitRoutes.v1', settings: 'tp.settings.v1', fares: 'tp.fares.v1', osm: 'tp.osmRoutes.v1', gplaces: 'tp.gPlaces.v1', day: 'tp.day.v1', mapBig: 'tp.mapBig.v1', nearby: 'tp.nearby.v1', edits: 'tp.edits.v1', lodging: 'tp.lodging.v1', quotes: 'tp.lodgingQuotes.v1', fx: 'tp.fx.v1', customLodging: 'tp.customLodging.v1' };
 const DEFAULT_SETTINGS = { people: 3, engine: 'auto', apiKey: '', currency: 'USD', fxManual: null, uber: { base: 3, mile: 2, min: 0.4, floor: 10 } };
 const GPLACE_COORD_TTL = 30 * 864e5; // Google 좌표는 30일까지만 보관 (Place ID는 무기한 허용)
 
 const state = {
+  showNearby: LS.get(KEY.nearby, true), nearby: [],
   trip: null, geo: {}, osmPre: {}, osmLive: LS.get(KEY.osm, {}), trLive: LS.get(KEY.transit, {}),
   settings: { ...DEFAULT_SETTINGS, ...LS.get(KEY.settings, {}), uber: { ...DEFAULT_SETTINGS.uber, ...(LS.get(KEY.settings, {}).uber || {}) } },
   fares: LS.get(KEY.fares, {}), fx: LS.get(KEY.fx, null), customLodging: LS.get(KEY.customLodging, {}),
@@ -443,7 +444,7 @@ const ICON = {
 const icon = (name, size = 16, sw = 1.5) => `<svg class="ic" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[name]}</svg>`;
 const BED = icon('bed', 14, 2);
 // 서명: 노선도식 역 표시. 방문지는 흰 원 + 진한 테두리 + 번호, 숙소는 둥근 사각 '종점'
-function markerHTML(m) { return `<div class="marker${m.hotel ? ' hotel' : ''}${m.label.length > 2 ? ' wide' : ''}${m.small ? ' sm' : ''}">${m.hotel ? BED : esc(m.label)}</div>`; }
+function markerHTML(m) { return `<div class="marker${m.hotel ? ' hotel' : ''}${m.label.length > 2 ? ' wide' : ''}${m.small ? ' sm' : ''}${m.near ? ' near' : ''}">${m.hotel ? BED : esc(m.label)}</div>`; }
 // 이동수단 색이 아주 어두우면(우버 검정) 다크 화면의 목록에서는 밝은 회색으로 보이게 표시
 function modeAttrs(mode) {
   const c = String(mode.color || '#888').replace('#', '');
@@ -657,6 +658,7 @@ function renderDay() {
     <ol class="timeline">${items.join('')}</ol>
     ${flightsOfDay(day).filter((f) => f.from.startsWith('SFO')).map(flightHTML).join('')}
     ${ed ? addPanelHTML(day) : ''}
+    ${nearbyHTML(day)}
     <div class="foot">
       <p>시각은 제안값이에요. 시각을 정하지 않은 장소는 이동시간과 머무는 시간으로 도착 시각을 계산해요(앞에 정한 시각이 있을 때만). 자동차 시간은 ${state.engine === 'google' ? 'Google 경로 기준이에요' : '교통 정체를 반영하지 않은 OpenStreetMap 추정치예요'}.</p>
       <p>대중교통은 ${state.engine === 'google' ? 'Google 경로를 쓰고, 조회 기간 밖이면 ' : ''}<a href="https://transitous.org/sources/" target="_blank" rel="noopener">Transitous</a>(공개 시간표 데이터)로 찾아요. 여행일 시간표가 아직 없으면 가장 가까운 같은 요일 시간표로 추정해요.</p>
@@ -869,6 +871,37 @@ function drawDayOnMap(day, labels) {
   });
   state.dayPoints = pts;
   v.fit(pts);
+  if (state.showNearby !== false) nearbyOf(day).forEach((n) => v.addMarker({ id: `near-${n.id}`, lat: n.lat, lng: n.lng, label: NEAR_ICON[n.cat] || '·', small: true, near: true, title: n.name,
+    popup: `<b>${esc(n.name)}</b><br>${NEAR_LABEL[n.cat] || ''} · ${nearDist(n)}<br><a href="${mapsSearchURL(n)}" target="_blank" rel="noopener">Google 지도</a>` }));
+}
+
+/* ---------------- 주변 마트·쇼핑 ---------------- */
+const NEAR_LABEL = { mart: '마트', wholesale: '회원제 창고형', clothes: '의류', outlet: '아울렛' };
+const NEAR_ICON = { mart: '마', wholesale: '창', clothes: '옷', outlet: '아' };
+const NEAR_RADIUS = { mart: 1500, clothes: 1500, wholesale: 12000, outlet: 12000 }; // 직선 거리(m)
+/** 이 날 일정 장소 가까이에 있는 주변 마트·쇼핑. 가장 가까운 일정 장소까지의 직선 거리 순 */
+function nearbyOf(day) {
+  const pts = [...new Set(day.stops.map((s) => s.place))].map((id) => ({ id, c: coordOf(id) })).filter((x) => x.c);
+  return (state.nearby || []).map((n) => {
+    let best = null;
+    for (const p of pts) { const m = distM(p.c, n); if (!best || m < best.m) best = { m, id: p.id }; }
+    return best && best.m <= (NEAR_RADIUS[n.cat] || 1500) ? { ...n, m: best.m, from: best.id } : null;
+  }).filter(Boolean).sort((a, b) => a.m - b.m).slice(0, 8);
+}
+function nearDist(n) {
+  const km = n.m * 1.3 / 1000; // 직선 × 1.3 ≈ 도로 거리 추정
+  return km < 1 ? `${Math.round(km * 1000 / 10) * 10}m` : `${km.toFixed(1)}km`;
+}
+function nearbyHTML(day) {
+  const list = nearbyOf(day); if (!list.length) return '';
+  const on = state.showNearby !== false;
+  return `<section class="nearby" aria-label="근처 마트·쇼핑">
+    <div class="nearby-head"><h3>근처 마트·쇼핑</h3>
+      <button class="btn-ghost sm" type="button" data-act="nearby" aria-pressed="${on}">${on ? '지도에서 숨기기' : '지도에 표시'}</button></div>
+    <ul>${list.map((n) => `<li><span class="near-ic" aria-hidden="true">${NEAR_ICON[n.cat] || '·'}</span>
+      <div><b>${esc(n.name)}</b><span class="muted"> ${NEAR_LABEL[n.cat] || ''} · ${esc(placeOf(n.from).name)}에서 약 ${nearDist(n)}</span></div>
+      <a class="quiet-link" href="${mapsSearchURL(n)}" target="_blank" rel="noopener">지도${icon('ext', 12)}</a></li>`).join('')}</ul>
+    <p class="muted">거리는 직선×1.3 추정이고 운영시간은 미확인이에요. 위치는 OpenStreetMap 기준이에요.</p></section>`;
 }
 
 function applyRoute(seg, r) {
@@ -1359,6 +1392,7 @@ function insertStop(day, placeId, pos, mode) {
 }
 function onEditAction(act, idx) {
   const day = state.trip.days[state.dayIdx];
+  if (act === 'nearby') { state.showNearby = state.showNearby === false; LS.set(KEY.nearby, state.showNearby); const keep = $('#day').scrollTop; renderDay(); $('#day').scrollTop = keep; return; }
   if (act === 'edit') { state.editing = !state.editing; const keep = $('#day').scrollTop; renderDay(); $('#day').scrollTop = keep; return; }
   if (act === 'reset-day') { if (confirm(`${day.day}일차를 원래 일정으로 되돌릴까요?`)) resetDay(day); return; }
   if (act === 'add') { insertStop(day, $('#addPlace').value, +$('#addPos').value, $('#addMode').value || null); return; }
@@ -1778,12 +1812,13 @@ function dayFromHash() {
 /* ---------------- 시작 ---------------- */
 async function main() {
   try {
-    const [trip, geo, pre] = await Promise.all([
+    const [trip, geo, pre, nb] = await Promise.all([
       fetch('trip.json', { cache: 'no-cache' }).then((r) => { if (!r.ok) throw new Error('trip.json'); return r.json(); }),
       fetch('data/places-geo.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : {})).catch(() => ({})),
       fetch('data/routes-osm.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : {})).catch(() => ({})),
+      fetch('data/nearby.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : {})).catch(() => ({})),
     ]);
-    state.trip = trip; state.geo = geo; state.osmPre = pre;
+    state.trip = trip; state.geo = geo; state.osmPre = pre; state.nearby = nb.items || [];
     loadEdits();
   } catch (e) {
     $('#day').innerHTML = '<p>trip.json을 읽지 못했습니다. 파일을 직접 열지 말고 웹 서버(GitHub Pages 등)로 열어 주세요.</p>';
