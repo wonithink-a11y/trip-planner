@@ -10,7 +10,7 @@ const LS = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* 저장 불가 환경 */ } },
   del(k) { try { localStorage.removeItem(k); } catch { /* noop */ } },
 };
-const KEY = { wx: 'tp.weather.v1', checks: 'tp.checks.v1', transit: 'tp.transitRoutes.v1', settings: 'tp.settings.v1', fares: 'tp.fares.v1', osm: 'tp.osmRoutes.v1', gplaces: 'tp.gPlaces.v1', day: 'tp.day.v1', mapBig: 'tp.mapBig.v1', nearby: 'tp.nearby.v1', minRating: 'tp.minRating.v1', gUsage: 'tp.gUsage.v1', edits: 'tp.edits.v1', lodging: 'tp.lodging.v1', quotes: 'tp.lodgingQuotes.v1', fx: 'tp.fx.v1', customLodging: 'tp.customLodging.v1', resv: 'tp.resv.v1', dom: 'tp.domestic.v1', zones: 'tp.zones.v1', offline: 'tp.offline.v1' };
+const KEY = { wx: 'tp.weather.v1', checks: 'tp.checks.v1', transit: 'tp.transitRoutes.v1', settings: 'tp.settings.v1', fares: 'tp.fares.v1', osm: 'tp.osmRoutes.v1', gplaces: 'tp.gPlaces.v1', day: 'tp.day.v1', mapBig: 'tp.mapBig.v1', nearby: 'tp.nearby.v1', minRating: 'tp.minRating.v1', gUsage: 'tp.gUsage.v1', edits: 'tp.edits.v1', lodging: 'tp.lodging.v1', quotes: 'tp.lodgingQuotes.v1', fx: 'tp.fx.v1', customLodging: 'tp.customLodging.v1', resv: 'tp.resv.v1', dom: 'tp.domestic.v1', zones: 'tp.zones.v1', offline: 'tp.offline.v1', progress: 'tp.progress.v1', simNow: 'tp.simNow.v1' };
 const DEFAULT_SETTINGS = { people: 3, engine: 'auto', apiKey: '', currency: 'USD', fxManual: null, uber: { base: 3, mile: 2, min: 0.4, floor: 10 } };
 const GPLACE_COORD_TTL = 30 * 864e5; // Google 좌표는 30일까지만 보관 (Place ID는 무기한 허용)
 
@@ -760,7 +760,8 @@ function renderTabs() {
   const tabs = $('#tabs');
   tabs.innerHTML = `<button class="tab tab-all" role="tab" id="tabAll" aria-selected="${state.dayIdx === -1}" aria-controls="day" data-idx="-1"><b>전체</b><span>${state.trip.days.length}일</span></button>` + state.trip.days.map((d, idx) => {
     const p = dateParts(d.date);
-    return `<button class="tab" role="tab" id="tab${idx}" aria-selected="${idx === state.dayIdx}" aria-controls="day" data-idx="${idx}"><b>${d.day}일차</b><span>${p.m}/${p.d} ${p.wd}</span></button>`;
+    const today = d.date === tripNow().date;
+    return `<button class="tab${today ? ' is-today' : ''}" role="tab" id="tab${idx}" aria-selected="${idx === state.dayIdx}" aria-controls="day" data-idx="${idx}"><b>${d.day}일차</b><span>${today ? '오늘' : `${p.m}/${p.d} ${p.wd}`}</span></button>`;
   }).join('');
 }
 /* ---------------- 주의 구역: 대략적인 범위를 지도에 겹쳐 그리고, 도보 경로가 지나면 알린다 ---------------- */
@@ -918,6 +919,7 @@ function renderDay() {
   });
 
   $('#day').innerHTML = `
+    <div id="live">${liveHTML(day)}</div>
     <div class="day-head">
       <div class="eyebrow">${day.day}일차 <span>${p.m}월 ${p.d}일 ${p.wd}요일</span>
         <button class="btn-ghost sm edit-toggle" type="button" data-act="edit" aria-pressed="${ed}">${ed ? '편집 끝내기' : '일정 편집'}</button></div>
@@ -952,6 +954,7 @@ function renderDay() {
   updateSummary();
   updateStrip();
   updateTimes();
+  markLive();
   drawDayOnMap(day, labels);
   resolveRoutes(day);
   loadWeather(day);
@@ -1159,6 +1162,7 @@ function updateSeg(seg) {
   updateSummary();
   updateStrip();
   updateTimes();
+  updateLive();
 }
 
 /* 장소별 시각: 정한 시각은 그대로, 없으면 "약 HH:MM"(계산값). 늦거나 여유가 많으면 알려준다 */
@@ -2054,6 +2058,7 @@ function onEditAction(act, idx) {
   const day = state.trip.days[state.dayIdx];
   if (act === 'share-day') { shareDay(day); return; }
   if (act === 'print-day') { printDays([state.dayIdx]); return; }
+  if (act.startsWith('live-')) { liveAction(act, day); return; }
   if (act === 'print-all') { printDays(state.trip.days.map((_, k) => k)); return; }
   if (act === 'nearby') { state.showNearby = state.showNearby === false; LS.set(KEY.nearby, state.showNearby); const keep = $('#day').scrollTop; renderDay(); $('#day').scrollTop = keep; return; }
   if (act === 'edit') { state.editing = !state.editing; const keep = $('#day').scrollTop; renderDay(); $('#day').scrollTop = keep; return; }
@@ -2450,6 +2455,125 @@ async function renderVersion() {
   if (!run && !now) { el.textContent = '앱 버전: 확인할 수 없어요(저장본을 아직 받지 못했어요)'; return; }
   el.textContent = run && now && run !== now ? `앱 버전: ${run} 실행 중 · 새 버전 ${now}을 받았어요. 앱을 완전히 닫았다 다시 열면 적용돼요` : `앱 버전: ${run || now}`;
 }
+/* ---------------- 여행 중 모드 ---------------- */
+// 오늘(여행지 시각)이 일정에 있는 날이면 그날 화면 맨 위에 "지금" 카드를 띄운다: 다음 장소, 출발까지 남은 시간, 현재 위치에서 길찾기.
+// 진행은 계산한 시간표와 시계로 추정하고, "도착했어요"를 누르면 그 기준으로 바꾼다(이 기기에만 저장).
+// 미리 보기: 설정의 "미리 보기 시각" 또는 주소 ?now=2027-02-16T10:30 (여행지 시각)
+const SIM_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
+state.simNow = (() => { const q = new URLSearchParams(location.search).get('now'); const v = q || LS.get(KEY.simNow, null); return SIM_RE.test(v || '') ? v : null; })();
+function tripNow() {
+  if (state.simNow) { const [date, t] = state.simNow.split('T'); return { date, min: hm2min(t), sim: true }; }
+  const tz = state.trip?.timezone || 'America/Los_Angeles';
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()).map((x) => [x.type, x.value]));
+  return { date: `${p.year}-${p.month}-${p.day}`, min: +p.hour * 60 + +p.minute, sim: false };
+}
+function setSimNow(v) {
+  state.simNow = v && SIM_RE.test(v) ? v : null;
+  if (state.simNow) LS.set(KEY.simNow, state.simNow); else LS.del(KEY.simNow);
+  if (new URLSearchParams(location.search).has('now')) history.replaceState(null, '', location.pathname + location.hash);
+  renderTabs();
+  const idx = state.trip.days.findIndex((d) => d.date === tripNow().date);
+  if (idx >= 0) selectDay(idx); else rerender();
+  toast(state.simNow ? `${state.simNow.replace('T', ' ')}(현지) 기준으로 미리 봐요` : '실제 시각으로 돌아왔어요');
+}
+/** { now, tl, cur(지금 있는 곳 또는 막 떠난 곳), manual } — 오늘이 아니면 null */
+function liveState(day, segs) {
+  const now = tripNow(); if (!day || day.date !== now.date || day.stops.length < 2) return null;
+  const tl = dayTimeline(day, segs);
+  const manual = LS.get(KEY.progress, {})[day.day];
+  let cur = 0;
+  if (manual != null) cur = Math.max(0, Math.min(manual, day.stops.length - 1));
+  else tl.forEach((x, i) => { if (i > 0 && x.start != null && x.start <= now.min) cur = i; });
+  return { now, tl, cur, manual: manual != null };
+}
+function liveDirURL(seg) {
+  const tm = { DRIVE: 'driving', WALK: 'walking', TRANSIT: 'transit' }[seg.mode.routeMode] || 'driving';
+  return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(placeOf(seg.to).query)}&travelmode=${tm}`; // 출발지를 비우면 현재 위치
+}
+function uberURL(seg) {
+  const c = coordOf(seg.to); if (!c) return '';
+  return `https://m.uber.com/ul/?action=setPickup&pickup=my_location&dropoff[latitude]=${c.lat}&dropoff[longitude]=${c.lng}&dropoff[nickname]=${encodeURIComponent(placeOf(seg.to).name)}`;
+}
+function liveHTML(day) {
+  const ls = liveState(day, state.segs); if (!ls) return '';
+  const { now, tl, cur } = ls, last = day.stops.length - 1;
+  const head = `<div class="live-head"><span class="live-dot" aria-hidden="true"></span><b>여행 중</b><span class="num">지금 ${min2hm(now.min)}</span>${now.sim ? '<span class="live-sim">미리 보기 시각 <button type="button" class="link-btn" data-act="live-sim-off">끄기</button></span>' : ''}</div>`;
+  const reset = ls.manual ? '<button type="button" class="btn-ghost sm" data-act="live-reset">시계 기준으로</button>' : '';
+  if (cur >= last) {
+    return `<section class="live done" aria-label="여행 중">${head}<p class="live-next">오늘 일정을 마쳤어요</p><p class="live-sub">${esc(placeOf(day.stops[last].place).name)}</p><div class="live-acts">${reset || '<button type="button" class="btn-ghost sm" data-act="live-back">한 곳 되돌리기</button>'}</div></section>`;
+  }
+  const seg = state.segs[cur], next = day.stops[cur + 1], pl = placeOf(next.place);
+  let dep = tl[cur].dep;
+  // 다음 장소에 정한 시각이 있으면 "늦지 않게 떠날 시각"(이동시간 + 10분 여유)까지는 기다려도 된다
+  if (next.time && seg?.status === 'ok' && dep != null) dep = Math.max(dep, hm2min(next.time) - Math.ceil(seg.seconds / 60) - 10);
+  const moving = !ls.manual && dep != null && now.min >= dep; // 시간표상 이동 중(도착 전)
+  const left = dep != null ? Math.round(dep - now.min) : null;
+  let leftTxt = '';
+  if (moving) leftTxt = `<b>이동 중일 시간이에요</b> <span class="muted num">(시간표상 ${min2hm(dep)} 출발)</span>`;
+  else if (left != null) leftTxt = left > 0 ? `출발까지 <b class="num">${fmtDur(left * 60)}</b> <span class="num">(${min2hm(dep)} 출발)</span>` : left > -5 ? '<b>지금 출발하세요</b>' : `<span class="caution-text">출발 예정 ${min2hm(dep)}에서 ${fmtDur(-left * 60)} 지났어요</span>`;
+  const arr = seg?.status === 'ok' ? (moving ? dep : Math.max(now.min, dep ?? now.min)) + seg.seconds / 60 : null;
+  const bits = [];
+  if (seg?.status === 'ok') bits.push(`${esc(seg.mode.label)} ${fmtDur(seg.seconds)} · ${fmtDist(seg.meters)}${seg.lines?.length ? ` · ${esc(seg.lines.join(' → '))}` : ''}`);
+  else if (seg?.status === 'pending') bits.push('경로 계산 중…');
+  else if (seg) bits.push(`${esc(seg.mode.label)} · 경로 미확인`);
+  if (arr != null) bits.push(`도착 예상 <span class="num">${min2hm(arr)}</span>`);
+  const warns = [];
+  if (next.time && arr != null && arr > hm2min(next.time) + 5) warns.push(`정한 시각 ${esc(next.time)}보다 약 ${fmtDur((arr - hm2min(next.time)) * 60)} 늦어요`);
+  const hn = hoursNote(day, cur + 1, { ...tl[cur + 1], start: arr ?? tl[cur + 1].start }); if (hn?.warn) warns.push(esc(hn.html));
+  if (seg && segZoneNames(seg).length) warns.push(`걸어서 주의 구역(${segZoneNames(seg).map(esc).join(', ')})을 지나요`);
+  const r = resvOf(resvKey(day, next.place));
+  return `<section class="live" aria-label="여행 중: 다음 장소">${head}
+    <p class="live-label">다음 장소</p>
+    <p class="live-next">${esc(pl.name)}</p>
+    ${leftTxt ? `<p class="live-left">${leftTxt}</p>` : ''}
+    <p class="live-sub">${bits.join(' · ')}</p>
+    ${r && (r.t || r.m) ? `<p class="live-sub"><b>예약${r.t ? ` ${esc(r.t)}` : ''}</b>${r.m ? ` ${esc(r.m)}` : ''}</p>` : ''}
+    ${next.note ? `<p class="live-sub">${esc(next.note)}</p>` : ''}
+    ${warns.map((w) => `<p class="live-warn">⚠ ${w}</p>`).join('')}
+    <div class="live-acts">
+      ${seg ? `<a class="btn live-go" href="${liveDirURL(seg)}" target="_blank" rel="noopener">${icon('nav', 16)}길찾기</a>` : ''}
+      ${seg?.modeKey === 'uber' && uberURL(seg) ? `<a class="btn-ghost sm" href="${uberURL(seg)}" target="_blank" rel="noopener">우버 부르기</a>` : ''}
+      <button type="button" class="btn-ghost sm" data-act="live-arrive">도착했어요</button>
+      <button type="button" class="btn-ghost sm" data-act="live-map">지도에서 보기</button>
+      ${reset}
+    </div>
+    <p class="live-hint">길찾기는 현재 위치에서 Google 지도 앱으로 열어요. ${ls.manual ? '"도착했어요" 기준으로 보여요.' : '시간표와 시계로 추정한 위치예요. 도착하면 "도착했어요"를 눌러 주세요.'}</p>
+  </section>`;
+}
+function markLive() {
+  document.querySelectorAll('.stop.live-cur, .stop.live-to').forEach((el) => el.classList.remove('live-cur', 'live-to'));
+  if (state.dayIdx < 0) return;
+  const ls = liveState(state.trip.days[state.dayIdx], state.segs); if (!ls) return;
+  $(`[data-stop="${ls.cur}"]`)?.classList.add('live-cur');
+  $(`[data-stop="${ls.cur + 1}"]`)?.classList.add('live-to');
+}
+function updateLive() {
+  const el = $('#live'); if (!el || state.dayIdx < 0) return;
+  if (el.contains(document.activeElement) && document.activeElement !== document.body) return; // 버튼을 누르는 중엔 그대로
+  el.innerHTML = liveHTML(state.trip.days[state.dayIdx]); markLive();
+}
+function liveAction(act, day) {
+  const all = LS.get(KEY.progress, {}), ls = liveState(day, state.segs);
+  if (act === 'live-sim-off') { setSimNow(null); return; }
+  if (!ls) return;
+  if (act === 'live-map') { focusSeg(ls.cur + 1); return; }
+  if (act === 'live-arrive') all[day.day] = ls.cur + 1;
+  else if (act === 'live-back') all[day.day] = Math.max(0, ls.cur - 1);
+  else if (act === 'live-reset') delete all[day.day];
+  LS.set(KEY.progress, all);
+  $('#live').innerHTML = liveHTML(day); markLive();
+  if (act === 'live-arrive') toast(`${placeOf(day.stops[ls.cur + 1].place).name} 도착`);
+}
+function bindLive() {
+  setInterval(() => { if (!document.hidden) updateLive(); }, 30000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    const was = $('.tab.is-today')?.dataset.idx; renderTabs();
+    const idx = state.trip.days.findIndex((d) => d.date === tripNow().date);
+    if (idx >= 0 && String(idx) !== was && state.dayIdx === +was) selectDay(idx); else updateLive(); // 자정을 넘기면 다음 날로
+  });
+}
+
 /* ---------------- 인쇄·PDF: 하루(또는 전체) 일정을 종이 한 장 형식으로 ---------------- */
 // 브라우저 인쇄 창을 쓴다(대상에서 "PDF로 저장"을 고르면 PDF). 예약 메모는 이 기기 것을 그대로 넣는다.
 const plain = (html) => { const d = document.createElement('div'); d.innerHTML = html; return d.textContent.trim(); };
@@ -2614,13 +2738,15 @@ function openSettings() {
   $('#btnSettings')?.classList.remove('alert'); renderUsage();
   { const c = gUsage().console || {}; f.cons_places.value = c.places ?? ''; f.cons_routes.value = c.routes ?? ''; }
   f.ub_base.value = s.uber.base; f.ub_mile.value = s.uber.mile; f.ub_min.value = s.uber.min; f.ub_floor.value = s.uber.floor;
-  renderVersion(); renderOfflineInfo();
+  renderVersion(); renderOfflineInfo(); f.sim_now.value = state.simNow || '';
   $('#settings').showModal();
 }
 function bindSettings() {
   const f = $('#settingsForm');
   $('#btnSettings').addEventListener('click', openSettings);
   $('#btnOffline').addEventListener('click', prepareOffline);
+  f.sim_now.addEventListener('change', () => setSimNow(f.sim_now.value || null));
+  $('#btnSimOff').addEventListener('click', () => { f.sim_now.value = ''; setSimNow(null); });
   f.querySelectorAll('[data-step]').forEach((b) => b.addEventListener('click', () => {
     state.settings.people = Math.max(1, Math.min(20, state.settings.people + +b.dataset.step));
     $('#peopleOut').textContent = state.settings.people; saveSettings(); renderQuick(); rerender();
@@ -2809,9 +2935,9 @@ async function main() {
   document.title = state.trip.title || '여행 동선';
   $('#tripTitle').textContent = state.trip.title || '여행 동선';
   if (LS.get(KEY.mapBig, false)) $('#app').classList.add('map-big');
-  const todayIdx = state.trip.days.findIndex((d) => d.date === todayYMD(state.trip.timezone)); // 여행 중이면 오늘 탭부터
+  const todayIdx = state.trip.days.findIndex((d) => d.date === tripNow().date); // 여행 중이면 오늘 탭부터(미리 보기 시각 포함)
   state.dayIdx = dayFromHash() ?? (todayIdx >= 0 ? todayIdx : Math.max(-1, Math.min(LS.get(KEY.day, 0), state.trip.days.length - 1)));
-  renderTabs(); renderLegend(); bindUI(); bindMapSearch(); bindSettings(); bindHotelDialog(); bindNetwork(); renderQuick(); loadFx();
+  renderTabs(); renderLegend(); bindUI(); bindMapSearch(); bindSettings(); bindHotelDialog(); bindNetwork(); bindLive(); renderQuick(); loadFx();
   await startMap();
   selectDay(state.dayIdx);
   handleShare();
