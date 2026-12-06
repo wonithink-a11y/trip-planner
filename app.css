@@ -534,3 +534,9 @@ input:not([type="checkbox"]):not([type="radio"]), select { border-color: var(--l
 .live.done .live-next { font-size: 18px; }
 .stop.live-cur .marker { outline: 2px solid var(--accent); outline-offset: 2px; }
 .stop.live-to .name { color: var(--accent); }
+
+/* ---------------- 공식 사건 통계 ---------------- */
+.inc-note { font-size: 12px; line-height: 18px; color: var(--text-3); margin-top: 2px; }
+.inc-note.high { color: var(--caution); }
+.zone-warn.night { font-weight: 600; }
+.zone-stat { color: #a61e1e; }

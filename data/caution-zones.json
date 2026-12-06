@@ -1,5 +1,5 @@
 {
-  "note": "대략적인 범위입니다(정확한 경계 아님). 블로그·여행 안내 기준이고 시간대·블록마다 크게 다릅니다. 공식 범죄 통계가 아닙니다.",
+  "note": "대략적인 범위입니다(정확한 경계 아님). 범위는 여행 안내 기준이고, SFPD 공식 신고 통계(data/sf-incidents-grid.json)로 두 구역 모두 강도·폭행 신고가 시 평균의 7~10배임을 확인했습니다(2025-12~2026-12). 시간대·블록마다 크게 다릅니다.",
   "zones": [
     {
       "id": "tenderloin",
@@ -57,6 +57,7 @@
     }
   ],
   "sources": [
+    "https://data.sfgov.org/d/wg3w-h783",
     "https://www.smartertravel.com/areas-avoid-san-francisco-warnings-dangers/",
     "https://en.wikivoyage.org/wiki/San_Francisco/Civic_Center-Tenderloin",
     "https://www.fodors.com/world/north-america/usa/california/san-francisco/neighborhoods/soma-and-civic-center/tenderloin"

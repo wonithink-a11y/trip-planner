@@ -605,8 +605,9 @@ class LeafletView {
     this.segLayers = new Map(); this.markerById = new Map(); this.items = new Map();
     this.map.on('zoomend', () => this.relayout());
   }
-  setZones(list) {
+  setZones(list, hot = []) {
     this.zoneLayer ||= L.layerGroup().addTo(this.map); this.zoneLayer.clearLayers();
+    hot.forEach((h) => L.rectangle(h.bounds, { color: HOT_COLOR, weight: 0, fillColor: HOT_COLOR, fillOpacity: hotOpacity(h) }).addTo(this.zoneLayer).bindPopup(hotInfo(h)));
     list.forEach((z) => L.polygon(z.polygon, { color: z.color, weight: 3, fillColor: z.color, fillOpacity: 0.3 }).addTo(this.zoneLayer).bindPopup(zoneInfo(z)).bindTooltip(`⚠ ${z.label || z.name}`, { permanent: true, direction: 'center', className: 'zone-label' }));
   }
   clear() { this.lines.clearLayers(); this.pins.clearLayers(); this.segLayers.clear(); this.markerById.clear(); this.items.clear(); }
@@ -696,8 +697,11 @@ class GoogleView {
     this.addMarker({ id: 'fl-m', lat: mla, lng: mlo, label: '✈', cat: 'transit', small: true, title: f.flightNo || '항공편', popup: pop });
     this.fit(g.wrapped);
   }
-  setZones(list) {
+  setZones(list, hot = []) {
     (this.zonePolys || []).forEach((p) => { p.setMap(null); if (p._label) p._label.map = null; });
+    (this.hotRects || []).forEach((r) => r.setMap(null));
+    this.hotRects = hot.map((h) => { const r = new google.maps.Rectangle({ bounds: { south: h.bounds[0][0], west: h.bounds[0][1], north: h.bounds[1][0], east: h.bounds[1][1] }, strokeWeight: 0, fillColor: HOT_COLOR, fillOpacity: hotOpacity(h), map: this.map, zIndex: 0 });
+      r.addListener('click', (e) => { this.info.setContent(hotInfo(h)); this.info.setPosition(e.latLng); this.info.open({ map: this.map }); }); return r; });
     this.zonePolys = list.map((z) => { const p = new google.maps.Polygon({ paths: z.polygon.map(([lat, lng]) => ({ lat, lng })), strokeColor: z.color, strokeWeight: 3, strokeOpacity: 0.95, fillColor: z.color, fillOpacity: 0.3, map: this.map, zIndex: 1 });
       const c = z.polygon.reduce((a, [la, lo]) => [a[0] + la / z.polygon.length, a[1] + lo / z.polygon.length], [0, 0]);
       const el = document.createElement('div'); el.className = 'zone-label'; el.textContent = `⚠ ${z.label || z.name}`;
@@ -775,24 +779,89 @@ function inPoly(lat, lng, poly) {
   }
   return c;
 }
-function zonePathHits(path) {
+function zonePathHits(path, withHot) {
   const hit = new Set();
   for (const z of state.zones) for (const [la, lo] of path) if (inPoly(la, lo, z.polygon)) { hit.add(z.name); break; }
+  if (withHot && state.inc?.hotOut.size) { // 주의 구역 밖의 "사건 많은 칸"(밤에만 알림): 50m 간격으로 촘촘히 확인
+    outer: for (let k = 1; k < path.length; k++) {
+      const [a1, o1] = path[k - 1], [a2, o2] = path[k], n = Math.max(1, Math.ceil(distM({ lat: a1, lng: o1 }, { lat: a2, lng: o2 }) / 50));
+      for (let j = 0; j <= n; j++) if (state.inc.hotOut.has(incKey(a1 + ((a2 - a1) * j) / n, o1 + ((o2 - o1) * j) / n))) { hit.add(HOT_NAME); break outer; }
+    }
+  }
   return [...hit];
 }
-function segZoneNames(seg) {
-  if (!state.zones.length || seg.status !== 'ok') return [];
+/** 걸어서 지나는 주의 구역 이름. dep(출발 분)이 밤이면 통계상 강도·폭행 신고가 많은 칸도 넣는다 */
+function segZoneNames(seg, dep = null) {
+  if ((!state.zones.length && !state.inc) || seg.status !== 'ok') return [];
   const paths = [];
   if (seg.mode.routeMode === 'WALK' && seg.path) paths.push(seg.path);
   (seg.pieces || []).forEach((p) => { if (p.walk && p.path) paths.push(p.path); });
-  return [...new Set(paths.flatMap(zonePathHits))];
+  const night = isNight(dep);
+  return [...new Set(paths.flatMap((p) => zonePathHits(p, night)))];
 }
-const zoneInfo = (z) => `<b>${esc(z.name)}</b><br>${esc(z.why)}<br><span class="muted">대략적인 범위예요. 특히 밤에는 이 구역 밖 길로 돌아가는 걸 권해요.</span>`;
-function applyZones() { state.view?.setZones?.(zonesOn() ? state.zones : []); }
+const zoneInfo = (z) => `<b>${esc(z.name)}</b><br>${esc(z.why)}${z.stat ? `<br><span class="zone-stat">${esc(z.stat)}</span>` : ''}<br><span class="muted">대략적인 범위예요. 특히 밤에는 이 구역 밖 길로 돌아가는 걸 권해요.</span>`;
+function applyZones() { state.view?.setZones?.(zonesOn() ? state.zones : [], zonesOn() ? state.inc?.hot || [] : []); }
+
+/* ---------------- 공식 사건 통계: SFPD 사건 보고서(DataSF, PDDL) → data/sf-incidents-grid.json ---------------- */
+// 약 150m 칸별 최근 12개월 신고 건수(강도·폭행 p, 그중 밤 pn, 절도 t, 그중 밤 tn, 차량 털이 tv). tools/build-sf-incidents.mjs로 갱신.
+// 신고 기준이라 실제 위험과 같지 않다. 문구는 "신고 건수"로만 말하고 단정하지 않는다.
+const HOT_COLOR = '#e8590c', HOT_NAME = '강도·폭행 신고가 많은 곳';
+const NIGHT_FROM = 17 * 60 + 50, NIGHT_TO = 6 * 60; // 2월 샌프란시스코 일몰 17:50 전후 ~ 06:00
+const isNight = (min) => min != null && (((min % 1440) + 1440) % 1440 >= NIGHT_FROM || ((min % 1440) + 1440) % 1440 < NIGHT_TO);
+let incKey = () => '';
+function initIncidents(G) {
+  if (!G?.cells?.length) return;
+  const C = G.cell, at = new Map(G.cells.map((c) => [`${c[0]},${c[1]}`, c]));
+  incKey = (lat, lng) => `${Math.floor((lng - C.lng0) / C.lng)},${Math.floor((lat - C.lat0) / C.lat)}`;
+  const center = (c) => ({ lat: C.lat0 + (c[1] + 0.5) * C.lat, lng: C.lng0 + (c[0] + 0.5) * C.lng });
+  const cut = Object.fromEntries(G.pct.cellP)[98];
+  const inZone = (p) => state.zones.some((z) => inPoly(p.lat, p.lng, z.polygon));
+  const hot = G.cells.filter((c) => c[2] >= cut).map((c) => {
+    const ctr = center(c);
+    return { key: `${c[0]},${c[1]}`, p: c[2], pn: c[3], t: c[4], ctr, inZone: inZone(ctr), bounds: [[C.lat0 + c[1] * C.lat, C.lng0 + c[0] * C.lng], [C.lat0 + (c[1] + 1) * C.lat, C.lng0 + (c[0] + 1) * C.lng]] };
+  });
+  state.inc = { G, at, hot, hotOut: new Set(hot.filter((h) => !h.inZone).map((h) => h.key)), cut };
+  // 주의 구역마다: 칸 평균 대비 몇 배, 밤 비중
+  const mean = G.cells.reduce((a, c) => a + c[2], 0) / G.cells.length;
+  state.zones.forEach((z) => {
+    const cs = G.cells.filter((c) => { const m = center(c); return inPoly(m.lat, m.lng, z.polygon); });
+    const p = cs.reduce((a, c) => a + c[2], 0), pn = cs.reduce((a, c) => a + c[3], 0);
+    if (cs.length && p) z.stat = `SFPD 신고(${G.period.from}~${G.period.to}): 강도·폭행이 시 평균의 약 ${(p / cs.length / mean).toFixed(1)}배, 그중 ${Math.round((pn / p) * 100)}%가 밤(18~06시)`;
+  });
+}
+/** 좌표 주변 반경(기본 300m)의 12개월 신고 건수와 시 전체에서의 위치. SF 자료 범위 밖이면 null */
+function incAround(c, R) {
+  const I = state.inc; if (!I || !c) return null;
+  const { G, at } = I, C = G.cell; R ||= G.radius;
+  if (c.lat < 37.70 || c.lat > 37.84 || c.lng < -122.53 || c.lng > -122.35) return null;
+  const [ix, iy] = incKey(c.lat, c.lng).split(',').map(Number);
+  const kx = 111320 * Math.cos((c.lat * Math.PI) / 180), rx = Math.ceil(R / (C.lng * kx)), ry = Math.ceil(R / (C.lat * 111320));
+  const o = { p: 0, pn: 0, t: 0, tn: 0, tv: 0 };
+  for (let dx = -rx; dx <= rx; dx++) for (let dy = -ry; dy <= ry; dy++) {
+    if (Math.hypot(dx * C.lng * kx, dy * C.lat * 111320) > R) continue;
+    const x = at.get(`${ix + dx},${iy + dy}`); if (x) { o.p += x[2]; o.pn += x[3]; o.t += x[4]; o.tn += x[5]; o.tv += x[6]; }
+  }
+  const top = (v, q) => { let k = 0; for (const [pc, th] of q) if (v >= th && th > 0) k = pc; return k; };
+  return { ...o, pTop: top(o.p, G.pct.radiusP), tTop: top(o.t, G.pct.radiusT) };
+}
+const topTxt = (k) => (k ? `시 상위 ${100 - k}%` : '시 중간 이하');
+/** "주변 300m 강도·폭행 139건(시 상위 5%, 밤 46%) · 절도 633건(시 상위 1%)" */
+function incText(a) {
+  if (!a) return '';
+  return `주변 ${state.inc.G.radius}m 12개월 신고: 강도·폭행 ${a.p}건(${topTxt(a.pTop)}${a.p ? `, 밤 ${Math.round((a.pn / a.p) * 100)}%` : ''}) · 절도 ${a.t}건(${topTxt(a.tTop)})`;
+}
+const hotOpacity = (h) => Math.min(0.5, 0.18 + (h.p / (state.inc.cut * 4)) * 0.3);
+const hotInfo = (h) => `<b>${HOT_NAME}</b><br>이 칸(약 150m) 12개월 강도·폭행 신고 ${h.p}건(밤 ${Math.round((h.pn / Math.max(1, h.p)) * 100)}%), 절도 ${h.t}건. 시 전체 칸 중 상위 2%예요.<br><span class="muted">SFPD 신고 기준(DataSF, ${esc(state.inc.G.period.from)}~${esc(state.inc.G.period.to)}). 실제 위험과 다를 수 있어요.</span>`;
+/** 장소 안내 한 줄: 숙소는 항상, 다른 장소는 강도·폭행이 시 상위 10% 안일 때만 */
+function incStopHTML(id) {
+  const pl = placeOf(id), a = incAround(coordOf(id)); if (!a) return '';
+  if (pl.type !== 'hotel' && a.pTop < 90) return '';
+  return `<div class="inc-note${a.pTop >= 95 ? ' high' : ''}">${esc(incText(a))}${a.pTop >= 90 ? '. 휴대폰·가방은 몸 앞쪽에, 밤에는 큰길로' : ''}</div>`;
+}
 function renderLegend() {
   $('#legend').innerHTML = Object.values(state.trip.modes).map((m) => `<span><i style="border-color:${m.color}" class="${m.dashed ? 'dash' : ''}"></i>${esc(m.label)}</span>`).join('')
     + Object.values(CAT).map((c) => `<span><b class="dot" style="background:${c.color}"></b>${esc(c.label)}</span>`).join('')
-    + (state.zones.length ? `<button type="button" class="zone-toggle" data-zones-toggle aria-pressed="${zonesOn()}"><b class="dot zone"></b>주의 구역 ${zonesOn() ? '켬' : '끔'}</button>` : '');
+    + (state.zones.length ? `<button type="button" class="zone-toggle" data-zones-toggle aria-pressed="${zonesOn()}" title="빨간 범위: 여행 안내 기준 주의 구역 · 주황 칸: SFPD 강도·폭행 신고 상위 2% 칸"><b class="dot zone"></b>주의 구역 ${zonesOn() ? '켬' : '끔'}</button>` : '');
 }
 function feeText(p) {
   if (!('feeUSD' in p)) return '';
@@ -910,6 +979,7 @@ function renderDay() {
         <div class="meta">${stopMetaHTML(pl)}</div>
         ${foodHTML(s.place, pl)}
         ${s.note ? `<div class="note${isCaution(s.note) ? ' caution' : ''}">${esc(s.note)}</div>` : ''}
+        ${day.stops.findIndex((x) => x.place === s.place) === idx ? incStopHTML(s.place) : ''}
         <div class="eta" data-eta="${idx}"></div>
         ${guideOf(s.place) ? `<button type="button" class="guide-btn" data-guide="${esc(s.place)}" aria-expanded="${state.openGuides.has(s.place)}">볼 것·주의할 것${icon(state.openGuides.has(s.place) ? 'up' : 'down', 14)}</button>${state.openGuides.has(s.place) ? guideHTML(s.place) : ''}` : ''}
         ${resvBtnHTML(resvKey(day, s.place))}
@@ -988,6 +1058,16 @@ function viaHTML(seg) {
   const list = viaCandidates(seg); if (!list.length) return '';
   return `<details class="via"><summary>가는 길에 들를 곳 ${list.length}</summary><ul>${list.map((n) => `<li><span class="near-ic" aria-hidden="true">${NEAR_ICON[n.cat] || '·'}</span><span><b>${esc(n.name)}</b> <span class="muted">${NEAR_LABEL[n.cat] || ''} · 길에서 약 ${Math.max(10, Math.round(n.m / 10) * 10)}m</span></span><button type="button" class="btn-ghost sm" data-near-add="${esc(n.id)}" data-near-pos="${seg.i + 1}">여기 들르기</button></li>`).join('')}</ul></details>`;
 }
+/** 이 구간의 출발 예상 시각(분). 일차 화면에서만 계산된다 */
+function segDepMin(seg) {
+  const k = state.segs.indexOf(seg); if (k < 0 || state.dayIdx < 0) return null;
+  return dayTimeline(state.trip.days[state.dayIdx], state.segs)[k]?.dep ?? null;
+}
+function segZoneHTML(seg) {
+  const dep = segDepMin(seg), night = isNight(dep);
+  const names = segZoneNames(seg, dep); if (!names.length) return '';
+  return `<div class="zone-warn${night ? ' night' : ''}">⚠ 걸어서 ${names.map(esc).join(', ')}을 지나요.${night ? ` 출발 예상 ${min2hm(dep)}, 해가 진 뒤라 우버나 다른 길을 권해요.` : ' 대략적인 범위예요.'}</div>`;
+}
 function segHTML(seg) {
   const kind = fareKind(seg.modeKey);
   const rail = `<span class="rail${seg.mode.dashed ? ' dash' : ''}${seg.status === 'unknown' ? ' unknown' : ''}"></span>`;
@@ -1012,7 +1092,7 @@ function segHTML(seg) {
     <div class="seg-card" data-seg-card="${seg.i}">
       <div class="seg-top"><span class="mode">${esc(seg.mode.label)}</span>${stat}${extra}</div>${lines}
       <div class="seg-row">${fareUI}<a class="quiet-link dir" href="${mapsDirURL(seg)}" target="_blank" rel="noopener">${icon('nav', 13)}길찾기</a></div>
-      ${segZoneNames(seg).length ? `<div class="zone-warn">⚠ 걸어서 주의 구역(${segZoneNames(seg).map(esc).join(', ')})을 지나요. 대략적인 범위예요.</div>` : ''}
+      ${segZoneHTML(seg)}
       ${viaHTML(seg)}
     </div></li>`;
 }
@@ -1751,6 +1831,7 @@ function lodgingCompareHTML() {
           <div><dt>우버(추정)</dt><dd class="num" data-opt-uber="${esc(slot)}:${esc(k)}">…</dd></div>
           <div><dt>합계</dt><dd class="num" data-opt-total="${esc(slot)}:${esc(k)}">…</dd></div>
         </dl>
+        ${(() => { const a = incAround(o.place); return a ? `<p class="inc-note${a.pTop >= 95 ? ' high' : ''}">${esc(incText(a))}${a.tv ? `, 그중 차량 털이 ${a.tv}건` : ''}</p>` : (o.place.lat < 37.70 ? '<p class="inc-note muted">SF 밖이라 SFPD 사건 통계는 없어요</p>' : ''); })()}
         <p class="lodge-note">${esc(o.summary || '')}${o.custom ? ` 가장 가까운 "${esc(L.options[templateOption(slot, k)].title)}" 일정을 바탕으로 짰어요.` : ''}${o.perks ? `<br>${esc(o.perks)}` : ''}</p>
         <div class="links">${hotelLinks(o.place.name, o.place.query, L)}</div>
         ${o.custom ? `<div class="cprice">
@@ -2520,7 +2601,8 @@ function liveHTML(day) {
   const warns = [];
   if (next.time && arr != null && arr > hm2min(next.time) + 5) warns.push(`정한 시각 ${esc(next.time)}보다 약 ${fmtDur((arr - hm2min(next.time)) * 60)} 늦어요`);
   const hn = hoursNote(day, cur + 1, { ...tl[cur + 1], start: arr ?? tl[cur + 1].start }); if (hn?.warn) warns.push(esc(hn.html));
-  if (seg && segZoneNames(seg).length) warns.push(`걸어서 주의 구역(${segZoneNames(seg).map(esc).join(', ')})을 지나요`);
+  const segDep = moving ? dep : Math.max(now.min, dep ?? now.min), zn = seg ? segZoneNames(seg, segDep) : [];
+  if (zn.length) warns.push(`걸어서 ${zn.map(esc).join(', ')}을 지나요${isNight(segDep) ? '. 해가 진 뒤라 우버를 권해요' : ''}`);
   const r = resvOf(resvKey(day, next.place));
   return `<section class="live" aria-label="여행 중: 다음 장소">${head}
     <p class="live-label">다음 장소</p>
@@ -2604,7 +2686,7 @@ function printDayHTML(k, segs) {
       const g = segs[idx - 1], f = segFare(g);
       const what = g.status === 'ok' ? `${fmtDur(g.seconds)} · ${fmtDist(g.meters)}` : '경로 미확인';
       const fare = fareKind(g.modeKey) && f.total != null ? ` · ${fmtUSD(f.total)}${f.src === 'estimate' ? '(추정)' : ''}` : '';
-      const zone = segZoneNames(g).length ? ` · ⚠ 주의 구역(${segZoneNames(g).join(', ')}) 지남` : '';
+      const zn = segZoneNames(g, tl[idx - 1]?.dep), zone = zn.length ? ` · ⚠ 걸어서 ${zn.join(', ')} 지남${isNight(tl[idx - 1]?.dep) ? '(해 진 뒤)' : ''}` : '';
       rows.push(`<tr class="p-seg"><td></td><td colspan="2">↓ ${esc(g.mode.label)} ${what}${esc(fare)}${g.lines?.length ? ` · ${esc(g.lines.join(' → '))}` : ''}${esc(zone)}${g.stale ? ' · 오프라인 저장본' : ''}</td></tr>`);
     }
     const time = s.time || (x.start != null ? `약 ${min2hm(x.start)}` : '');
@@ -2651,7 +2733,7 @@ async function printDays(idxs) {
 // Google 경로는 약관상 저장하지 않으므로, 오프라인에서는 무료 지도와 무료 경로 저장본으로 보여준다.
 // 지도 타일은 OSM 타일 정책에 맞춰 줌 16 이하, 일정 장소 주변만, 최대 OFFLINE_TILE_MAX장(서비스 워커가 동시 2개씩 받음).
 const OFFLINE_TILE_MAX = 500;
-const OFFLINE_DATA = ['trip.json', 'data/places-geo.json', 'data/routes-osm.json', 'data/nearby.json', 'data/caution-zones.json'];
+const OFFLINE_DATA = ['trip.json', 'data/places-geo.json', 'data/routes-osm.json', 'data/nearby.json', 'data/caution-zones.json', 'data/sf-incidents-grid.json'];
 const OFFLINE_RADIUS = { 13: 1500, 14: 1000, 15: 700, 16: 450 }; // 장소 주변 반경(m)
 function offlineTileUrls() {
   const ids = [...new Set(state.trip.days.flatMap((d) => d.stops.map((s) => s.place)))];
@@ -2918,14 +3000,15 @@ function dayFromHash() {
 /* ---------------- 시작 ---------------- */
 async function main() {
   try {
-    const [trip, geo, pre, nb, zn] = await Promise.all([
+    const [trip, geo, pre, nb, zn, inc] = await Promise.all([
       fetch('trip.json', { cache: 'no-cache' }).then((r) => { if (!r.ok) throw new Error('trip.json'); return r.json(); }),
       fetch('data/places-geo.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : {})).catch(() => ({})),
       fetch('data/routes-osm.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : {})).catch(() => ({})),
       fetch('data/nearby.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : {})).catch(() => ({})),
       fetch('data/caution-zones.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : {})).catch(() => ({})),
+      fetch('data/sf-incidents-grid.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
     ]);
-    state.zones = zn.zones || []; state.zoneNote = zn.note || '';
+    state.zones = zn.zones || []; state.zoneNote = zn.note || ''; initIncidents(inc);
     state.trip = trip; state.geo = geo; state.osmPre = pre; state.nearby = nb.items || [];
     loadEdits();
   } catch (e) {
