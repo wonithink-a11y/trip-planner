@@ -678,6 +678,14 @@ function mapsDirURL(seg) {
   const tm = { DRIVE: 'driving', WALK: 'walking', TRANSIT: 'transit' }[seg.mode.routeMode] || 'driving';
   return `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(placeOf(seg.from).query)}&destination=${encodeURIComponent(placeOf(seg.to).query)}&travelmode=${tm}`;
 }
+/** 하루 전체를 Google 지도 앱에서 한 번에 연다(자동차 기준, 경유지 최대 9곳, 호출 아님·무료). */
+function mapsDayURL(day) {
+  const qs = day.stops.map((st) => placeOf(st.place).query).filter((q, i, a) => q && q !== a[i - 1]);
+  if (qs.length < 2) return '';
+  const mid = qs.slice(1, -1).slice(0, 9);
+  const u = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(qs[0])}&destination=${encodeURIComponent(qs[qs.length - 1])}&travelmode=driving`;
+  return mid.length ? `${u}&waypoints=${encodeURIComponent(mid.join('|'))}` : u;
+}
 function stopLabels(day) {
   // 숙소는 H 마커, 나머지는 방문 순서 번호
   let n = 0; return day.stops.map((s) => (placeOf(s.place).type === 'hotel' ? null : String(++n)));
@@ -719,6 +727,7 @@ function renderDay() {
         ${stay ? `<span class="stay">${BED}${esc(stay.name)}</span>` : '<span class="stay">숙박 없음</span>'}
         ${lodgingPickHTML(day)}
         <span class="wx" id="wx"></span>
+        ${mapsDayURL(day) ? `<a class="quiet-link day-dir" href="${mapsDayURL(day)}" target="_blank" rel="noopener" title="자동차 기준, 경유지 최대 9곳. 대중교통 구간은 반영되지 않아요">${icon('nav', 13)}Google 지도로 하루 열기</a>` : ''}
       </div>
     </div>
     <section class="today" aria-label="이날 이동 요약">
