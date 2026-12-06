@@ -2185,6 +2185,15 @@ function fxInfoText() {
 }
 
 /* ---------------- 설정 ---------------- */
+/** 앱 버전은 서비스 워커 캐시 이름(tp-app-vNN)에서 읽는다. 시작 때 값이 "실행 중", 지금 값이 "받아 둔 최신" */
+const cacheVersion = async () => { try { const k = (await caches.keys()).find((x) => x.startsWith('tp-app-')); return k ? k.slice(7) : null; } catch { return null; } };
+const bootVersion = cacheVersion();
+async function renderVersion() {
+  const el = $('#appVersion'); if (!el) return;
+  const run = await bootVersion, now = await cacheVersion();
+  if (!run && !now) { el.textContent = '앱 버전: 확인할 수 없어요(저장본을 아직 받지 못했어요)'; return; }
+  el.textContent = run && now && run !== now ? `앱 버전: ${run} 실행 중 · 새 버전 ${now}을 받았어요. 앱을 완전히 닫았다 다시 열면 적용돼요` : `앱 버전: ${run || now}`;
+}
 function openSettings() {
   const f = $('#settingsForm'); const s = state.settings;
   $('#peopleOut').textContent = s.people;
@@ -2196,6 +2205,7 @@ function openSettings() {
   $('#btnSettings')?.classList.remove('alert'); renderUsage();
   { const c = gUsage().console || {}; f.cons_places.value = c.places ?? ''; f.cons_routes.value = c.routes ?? ''; }
   f.ub_base.value = s.uber.base; f.ub_mile.value = s.uber.mile; f.ub_min.value = s.uber.min; f.ub_floor.value = s.uber.floor;
+  renderVersion();
   $('#settings').showModal();
 }
 function bindSettings() {
