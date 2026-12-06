@@ -10,7 +10,7 @@ const LS = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* 저장 불가 환경 */ } },
   del(k) { try { localStorage.removeItem(k); } catch { /* noop */ } },
 };
-const KEY = { wx: 'tp.weather.v1', checks: 'tp.checks.v1', transit: 'tp.transitRoutes.v1', settings: 'tp.settings.v1', fares: 'tp.fares.v1', osm: 'tp.osmRoutes.v1', gplaces: 'tp.gPlaces.v1', day: 'tp.day.v1', mapBig: 'tp.mapBig.v1', nearby: 'tp.nearby.v1', minRating: 'tp.minRating.v1', edits: 'tp.edits.v1', lodging: 'tp.lodging.v1', quotes: 'tp.lodgingQuotes.v1', fx: 'tp.fx.v1', customLodging: 'tp.customLodging.v1' };
+const KEY = { wx: 'tp.weather.v1', checks: 'tp.checks.v1', transit: 'tp.transitRoutes.v1', settings: 'tp.settings.v1', fares: 'tp.fares.v1', osm: 'tp.osmRoutes.v1', gplaces: 'tp.gPlaces.v1', day: 'tp.day.v1', mapBig: 'tp.mapBig.v1', nearby: 'tp.nearby.v1', minRating: 'tp.minRating.v1', gUsage: 'tp.gUsage.v1', edits: 'tp.edits.v1', lodging: 'tp.lodging.v1', quotes: 'tp.lodgingQuotes.v1', fx: 'tp.fx.v1', customLodging: 'tp.customLodging.v1' };
 const DEFAULT_SETTINGS = { people: 3, engine: 'auto', apiKey: '', currency: 'USD', fxManual: null, uber: { base: 3, mile: 2, min: 0.4, floor: 10 } };
 const GPLACE_COORD_TTL = 30 * 864e5; // Google 좌표는 30일까지만 보관 (Place ID는 무기한 허용)
 
@@ -75,6 +75,30 @@ function decodePolyline(str, precision = 5) {
   return out;
 }
 let toastTimer;
+/** Google API 호출 횟수를 이 기기 기준으로 세어 Cloud 콘솔 값과 비교할 수 있게 한다(월별, 100회 단위 알림). */
+const monthKey = () => new Date().toISOString().slice(0, 7);
+function gUsage() {
+  const u = LS.get(KEY.gUsage, null);
+  return u && u.month === monthKey() ? u : { month: monthKey(), places: 0, routes: 0, console: u?.console || null };
+}
+function gCount(kind, n = 1) {
+  const u = gUsage(); const before = u[kind] || 0; u[kind] = before + n; LS.set(KEY.gUsage, u);
+  const label = kind === 'places' ? 'Places' : 'Routes';
+  if (Math.floor(u[kind] / 100) > Math.floor(before / 100)) {
+    toast(`Google ${label} API를 이번 달 ${Math.floor(u[kind] / 100) * 100}회 넘게 불렀어요(이 기기 기준). 설정에서 Cloud 콘솔 횟수와 비교해 보세요`, 9000);
+    $('#btnSettings')?.classList.add('alert');
+  }
+  renderUsage();
+}
+function renderUsage() {
+  const el = $('#usageOut'); if (!el) return;
+  const u = gUsage();
+  el.textContent = `${u.month} · Places ${u.places || 0}회 · Routes ${u.routes || 0}회`;
+  const c = u.console, cmp = $('#usageCmp'); if (!cmp) return;
+  if (!c) { cmp.textContent = ''; return; }
+  const d = (k) => (c[k] == null ? '' : `${k === 'places' ? 'Places' : 'Routes'}: 콘솔 ${c[k]} − 이 기기 ${u[k] || 0} = ${c[k] - (u[k] || 0)}`);
+  cmp.textContent = [d('places'), d('routes')].filter(Boolean).join(' · ');
+}
 function toast(msg, ms = 3200) {
   const t = $('#toast'); t.textContent = msg; t.classList.add('show');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), ms);
@@ -208,13 +232,13 @@ async function gResolvePlaces(ids) {
       let loc, pid = c && c.q === p.query ? c.pid : null;
       if (pid) {
         const place = new Place({ id: pid });
-        await place.fetchFields({ fields: ['location'] });
+        gCount('places'); await place.fetchFields({ fields: ['location'] });
         loc = place.location;
       } else {
         const osm = state.geo[id];
         const req = { textQuery: p.query, fields: ['id', 'location'], maxResultCount: 1, region: 'us' };
         if (osm) req.locationBias = { center: osm, radius: 5000 };
-        const { places } = await Place.searchByText(req);
+        gCount('places'); const { places } = await Place.searchByText(req);
         if (!places?.length) throw new Error('검색 결과 없음');
         pid = places[0].id; loc = places[0].location;
       }
@@ -233,6 +257,7 @@ async function gCompute(req) {
   const memKey = JSON.stringify(req);
   if (state.gRouteMem.has(memKey)) return state.gRouteMem.get(memKey);
   const { Route } = await google.maps.importLibrary('routes');
+  gCount('routes');
   const p = Route.computeRoutes(req).then((r) => r.routes?.[0] || null);
   state.gRouteMem.set(memKey, p); // 세션 메모리에만 보관 (Google 약관상 경로 결과는 저장하지 않음)
   p.catch(() => state.gRouteMem.delete(memKey));
@@ -611,6 +636,18 @@ function foodHTML(id, pl) {
     ${f.dishes?.length ? `<div class="dishes">대표 메뉴(미확인): ${f.dishes.map(esc).join(' · ')}</div>` : ''}
     ${f.note ? `<div class="muted">${esc(f.note)}</div>` : ''}</div>`;
 }
+/** 버튼을 눌렀을 때만 이 날 식당 평점·가격대를 불러온다(메모리 보관만, 호출 횟수는 설정에서 확인). */
+async function loadRatings() {
+  const day = state.trip.days[state.dayIdx];
+  const btn = document.querySelector('[data-load-ratings]'); if (btn) { btn.disabled = true; btn.textContent = '불러오는 중…'; }
+  await gLoadFood(day); await gLoadNearFood(day);
+  if (state.trip.days[state.dayIdx] === day) { const keep = $('#day').scrollTop; renderDay(); $('#day').scrollTop = keep; }
+}
+function ratingCostEstimate(day) {
+  const stops = [...new Set(day.stops.map((s) => s.place))].filter((id) => state.trip.places[id]?.food && !(id in state.gLive)).length;
+  const near = nearbyOf(day).filter((n) => n.cat === 'food' && !(`near-${n.id}` in state.gLive)).length;
+  return stops * 3 + near; // 식당 일정당 최대 3건(ID 확인·평점·영업 여부), 후보당 1건
+}
 /** Google 모드일 때 식당 평점·가격대를 불러온다(메모리 보관만). */
 async function gLoadFood(day) {
   if (state.engine !== 'google') return;
@@ -624,8 +661,8 @@ async function gLoadFood(day) {
       const pid = cache[id]?.pid; if (!pid) { state.gLive[id] = {}; continue; }
       try {
         const pl = new Place({ id: pid });
-        await pl.fetchFields({ fields: ['rating', 'userRatingCount', 'priceLevel'] });
-        let open = null; try { open = (await pl.isOpen()) ?? null; } catch { /* 영업시간 없음 */ }
+        gCount('places'); await pl.fetchFields({ fields: ['rating', 'userRatingCount', 'priceLevel'] });
+        let open = null; try { gCount('places'); open = (await pl.isOpen()) ?? null; } catch { /* 영업시간 없음 */ }
         state.gLive[id] = { rating: pl.rating ?? null, count: pl.userRatingCount ?? null, price: pl.priceLevel || null, open };
       } catch (e) { console.warn('식당 정보 실패', id, e); state.gLive[id] = {}; }
       document.querySelectorAll(`[data-food="${CSS.escape(id)}"]`).forEach((el) => { el.outerHTML = foodHTML(id, placeOf(id)); });
@@ -706,8 +743,6 @@ function renderDay() {
   updateTimes();
   drawDayOnMap(day, labels);
   resolveRoutes(day);
-  gLoadFood(day);
-  gLoadNearFood(day);
   loadWeather(day);
   const tab = $(`#tab${state.dayIdx}`); tab?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: SMOOTH() });
 }
@@ -961,13 +996,12 @@ async function gLoadNearFood(day) {
     const { Place } = await google.maps.importLibrary('places');
     for (const n of list) {
       try {
-        const { places } = await Place.searchByText({ textQuery: n.query || n.name, fields: ['id', 'rating', 'userRatingCount', 'priceLevel'], maxResultCount: 1, region: 'us', locationBias: { center: { lat: n.lat, lng: n.lng }, radius: 800 } });
+        gCount('places'); const { places } = await Place.searchByText({ textQuery: n.query || n.name, fields: ['id', 'rating', 'userRatingCount', 'priceLevel'], maxResultCount: 1, region: 'us', locationBias: { center: { lat: n.lat, lng: n.lng }, radius: 800 } });
         const pl = places?.[0];
         state.gLive[`near-${n.id}`] = pl ? { rating: pl.rating ?? null, count: pl.userRatingCount ?? null, price: pl.priceLevel || null } : {};
       } catch (e) { console.warn('식당 후보 평점 실패', n.id, e); state.gLive[`near-${n.id}`] = {}; }
     }
   } catch (e) { console.warn('식당 후보 평점 실패', e); }
-  if (state.trip.days[state.dayIdx] === day) { const keep = $('#day').scrollTop; renderDay(); $('#day').scrollTop = keep; }
 }
 function nearbyHTML(day) {
   const list = nearbyOf(day); if (!list.length) return '';
@@ -978,7 +1012,7 @@ function nearbyHTML(day) {
     <ul>${list.map((n) => `<li><span class="near-ic" aria-hidden="true">${NEAR_ICON[n.cat] || '·'}</span>
       <div><b>${esc(n.name)}</b><span class="muted"> ${NEAR_LABEL[n.cat] || ''} · ${esc(placeOf(n.from).name)}에서 약 ${nearDist(n)}${nearRating(n)}</span>${n.note ? `<div class="muted">${esc(n.note)}</div>` : ''}</div>
       <span class="near-acts"><button class="btn-ghost sm" type="button" data-near-add="${esc(n.id)}">일정에 넣기</button><a class="quiet-link" href="${mapsSearchURL(n)}" target="_blank" rel="noopener">지도${icon('ext', 12)}</a></span></li>`).join('')}</ul>
-    ${state.engine === 'google' ? `<label class="near-filter">식당 Google 평점 <select data-near-min aria-label="식당 최소 평점">${[0, 4, 4.3, 4.5].map((v) => `<option value="${v}"${v === state.minRating ? ' selected' : ''}>${v ? `${v} 이상` : '전체'}</option>`).join('')}</select></label>` : '<p class="muted">Google 모드(설정에 API 키)를 켜면 식당 평점·가격대를 불러와 최소 평점으로 걸러 볼 수 있어요.</p>'}
+    ${state.engine === 'google' ? `<div class="near-load"><button class="btn-ghost sm" type="button" data-load-ratings${ratingCostEstimate(day) ? '' : ' disabled'}>Google 평점 불러오기${ratingCostEstimate(day) ? ` (약 ${ratingCostEstimate(day)}건 호출)` : ' (불러옴)'}</button></div><label class="near-filter">식당 Google 평점 <select data-near-min aria-label="식당 최소 평점">${[0, 4, 4.3, 4.5].map((v) => `<option value="${v}"${v === state.minRating ? ' selected' : ''}>${v ? `${v} 이상` : '전체'}</option>`).join('')}</select></label>` : '<p class="muted">Google 모드(설정에 API 키)를 켜면 식당 평점·가격대를 불러와 최소 평점으로 걸러 볼 수 있어요.</p>'}
     <p class="muted">거리는 직선×1.3 추정이고 운영시간은 미확인이에요. 위치는 OpenStreetMap 기준이에요.</p></section>`;
 }
 
@@ -1725,6 +1759,8 @@ function openSettings() {
   f.currency.value = s.currency || 'USD';
   f.fx_manual.value = s.fxManual || ''; f.fx_manual.placeholder = state.fx ? String(Math.round(state.fx.rate)) : '';
   $('#fxInfo').textContent = fxInfoText();
+  $('#btnSettings')?.classList.remove('alert'); renderUsage();
+  { const c = gUsage().console || {}; f.cons_places.value = c.places ?? ''; f.cons_routes.value = c.routes ?? ''; }
   f.ub_base.value = s.uber.base; f.ub_mile.value = s.uber.mile; f.ub_min.value = s.uber.min; f.ub_floor.value = s.uber.floor;
   $('#settings').showModal();
 }
@@ -1755,6 +1791,11 @@ function bindSettings() {
     state.settings.apiKey = v; if (v) state.settings.engine = 'auto'; saveSettings(); location.reload();
   });
   $('#btnDelKey').addEventListener('click', () => { state.settings.apiKey = ''; saveSettings(); LS.del(KEY.gplaces); location.reload(); });
+  ['cons_places', 'cons_routes'].forEach((n) => f[n].addEventListener('change', () => {
+    const u = gUsage(); const v = (k) => { const x = parseInt(f[k].value, 10); return Number.isFinite(x) && x >= 0 ? x : null; };
+    u.console = { places: v('cons_places'), routes: v('cons_routes') }; LS.set(KEY.gUsage, u); renderUsage();
+  }));
+  $('#btnResetUsage').addEventListener('click', () => { if (!confirm('이 기기의 호출 횟수를 0으로 되돌릴까요? Cloud 콘솔 값은 그대로예요.')) return; LS.set(KEY.gUsage, { month: monthKey(), places: 0, routes: 0, console: null }); f.cons_places.value = ''; f.cons_routes.value = ''; renderUsage(); });
   $('#btnClearFares').addEventListener('click', () => { if (!confirm('입력한 요금을 모두 지울까요?')) return; state.fares = {}; LS.del(KEY.fares); refreshDayNumbers(); toast('입력한 요금을 지웠어요'); });
   $('#btnExport').addEventListener('click', () => {
     const { apiKey, ...settings } = state.settings; // API 키는 파일에 넣지 않는다
@@ -1915,6 +1956,7 @@ document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-near-add]');
   if (b) { e.preventDefault(); addNearToDay(b.dataset.nearAdd); state.view?.map?.closePopup?.(); }
 });
+document.addEventListener('click', (e) => { if (e.target.closest('[data-load-ratings]')) loadRatings(); });
 document.addEventListener('change', (e) => {
   const sel = e.target.closest('[data-near-min]'); if (!sel) return;
   state.minRating = +sel.value; LS.set(KEY.minRating, state.minRating);

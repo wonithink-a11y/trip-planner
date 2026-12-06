@@ -402,3 +402,5 @@ input:not([type="checkbox"]):not([type="radio"]), select { border-color: var(--l
 .near-acts { display: flex; align-items: center; gap: 8px; flex: none; }
 .near-filter { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px; }
 .near-filter select { font: inherit; padding: 2px 6px; }
+.near-load { margin-top: 8px; }
+#btnSettings.alert { outline: 2px solid #d93025; outline-offset: 2px; }

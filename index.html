@@ -95,6 +95,18 @@
       </fieldset>
 
       <fieldset>
+        <legend>Google API 호출 횟수 <small>(이 기기 기준)</small></legend>
+        <p id="usageOut" class="hint"></p>
+        <div class="grid2">
+          <label>콘솔 Places 횟수<input type="number" min="0" name="cons_places" inputmode="numeric"></label>
+          <label>콘솔 Routes 횟수<input type="number" min="0" name="cons_routes" inputmode="numeric"></label>
+        </div>
+        <p id="usageCmp" class="hint"></p>
+        <button type="button" class="btn-ghost" id="btnResetUsage">횟수 0으로</button>
+        <p class="hint">Places·Routes 호출을 100회 넘을 때마다 알려줘요. Cloud 콘솔 → API 및 서비스 → 사용량에서 이번 달 같은 API의 요청 수를 보고 위 칸에 넣으면 차이를 계산해요. 콘솔은 몇 시간 늦게 반영되고 다른 기기·다른 키의 호출도 합쳐지므로 작은 차이는 정상이에요. 지도 화면 로드는 세지 않아요.</p>
+      </fieldset>
+
+      <fieldset>
         <legend>우버 요금 추정 단가 <small>(가정값)</small></legend>
         <div class="grid2">
           <label>기본료 ($)<input type="number" step="0.1" min="0" name="ub_base"></label>
