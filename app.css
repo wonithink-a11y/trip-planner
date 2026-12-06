@@ -470,3 +470,7 @@ input:not([type="checkbox"]):not([type="radio"]), select { border-color: var(--l
 .map-legend .zone-toggle[aria-pressed="false"] { opacity: 0.6; }
 .map-legend .dot.zone { background: rgba(217, 72, 15, 0.35); border-color: #d9480f; border-radius: 3px; }
 .zone-warn { margin-top: 6px; font-size: 12px; color: var(--caution, #b45309); }
+
+.leaflet-tooltip.zone-label, .zone-label { background: rgba(255, 255, 255, 0.92); color: #a61e1e; border: 1.5px solid #c92a2a; border-radius: 6px; padding: 2px 6px; font: 700 12px/1.2 var(--font); box-shadow: none; white-space: nowrap; pointer-events: none; }
+.leaflet-tooltip.zone-label::before { display: none; }
+.map-legend .dot.zone { background: rgba(217, 72, 15, 0.45); border-color: #c92a2a; }

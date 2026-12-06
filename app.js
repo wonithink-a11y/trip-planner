@@ -556,7 +556,7 @@ class LeafletView {
   }
   setZones(list) {
     this.zoneLayer ||= L.layerGroup().addTo(this.map); this.zoneLayer.clearLayers();
-    list.forEach((z) => L.polygon(z.polygon, { color: z.color, weight: 1.5, dashArray: '5 5', fillColor: z.color, fillOpacity: 0.16 }).addTo(this.zoneLayer).bindPopup(zoneInfo(z)));
+    list.forEach((z) => L.polygon(z.polygon, { color: z.color, weight: 3, fillColor: z.color, fillOpacity: 0.3 }).addTo(this.zoneLayer).bindPopup(zoneInfo(z)).bindTooltip(`⚠ ${z.label || z.name}`, { permanent: true, direction: 'center', className: 'zone-label' }));
   }
   clear() { this.lines.clearLayers(); this.pins.clearLayers(); this.segLayers.clear(); this.markerById.clear(); this.items.clear(); }
   removeMarker(id) { const mk = this.markerById.get(id); if (mk) { this.pins.removeLayer(mk); this.markerById.delete(id); this.items.delete(id); } }
@@ -645,8 +645,11 @@ class GoogleView {
     this.fit(g.wrapped);
   }
   setZones(list) {
-    (this.zonePolys || []).forEach((p) => p.setMap(null));
-    this.zonePolys = list.map((z) => { const p = new google.maps.Polygon({ paths: z.polygon.map(([lat, lng]) => ({ lat, lng })), strokeColor: z.color, strokeWeight: 1.5, strokeOpacity: 0.9, fillColor: z.color, fillOpacity: 0.16, map: this.map, zIndex: 1 });
+    (this.zonePolys || []).forEach((p) => { p.setMap(null); if (p._label) p._label.map = null; });
+    this.zonePolys = list.map((z) => { const p = new google.maps.Polygon({ paths: z.polygon.map(([lat, lng]) => ({ lat, lng })), strokeColor: z.color, strokeWeight: 3, strokeOpacity: 0.95, fillColor: z.color, fillOpacity: 0.3, map: this.map, zIndex: 1 });
+      const c = z.polygon.reduce((a, [la, lo]) => [a[0] + la / z.polygon.length, a[1] + lo / z.polygon.length], [0, 0]);
+      const el = document.createElement('div'); el.className = 'zone-label'; el.textContent = `⚠ ${z.label || z.name}`;
+      p._label = new this.AME({ map: this.map, position: { lat: c[0], lng: c[1] }, content: el, zIndex: 1 });
       p.addListener('click', (e) => { this.info.setContent(zoneInfo(z)); this.info.setPosition(e.latLng); this.info.open({ map: this.map }); }); return p; });
   }
   removeMarker(id) { const r = this.markers.get(id); if (r) { r.mk.map = null; this.markers.delete(id); } }
