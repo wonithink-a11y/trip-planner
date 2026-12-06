@@ -8,3 +8,4 @@
 - 외부 무료 서비스: OSM 타일, FOSSGIS OSRM(자동차·도보), Transitous(대중교통, 하루 720회 이하·출처 링크 필수), Open-Meteo(날씨, CC BY 4.0), Nominatim(장소·숙소 검색, 버튼 누를 때·지도에서 고를 때만, 초당 1회 이하), Frankfurter(환율, 유럽중앙은행 기준, 12시간 캐시). 출처 표기를 지우지 않는다.
 - 앱 파일을 바꾸면 `sw.js`의 `VERSION`을 올린다.
 - 로드맵은 `ROADMAP.md`.
+- 작업이 끝나면 묻지 않고 PR을 만들고, `mergeable_state`가 `clean`이면 바로 병합한다(사용자 상시 지시). 충돌·검사 실패가 있으면 병합하지 말고 알린다.
