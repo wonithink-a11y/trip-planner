@@ -294,6 +294,7 @@ async function routeDayGoogle(day, segs, onSeg) {
         onSeg(s, { meters: route.distanceMeters, seconds: Math.round(route.durationMillis / 1000), path: route.path.map(llOf), source: 'google' });
       } catch (err) { console.warn('Google WALK 실패', err); onSeg(s, await safeOSM(s)); }
     } else if (s.mode.routeMode === 'TRANSIT') {
+      refineDepTime(day, segs, s); // 앞 구간 도착·머무름으로 출발 예상 시각을 맞춘다(무료 모드와 동일)
       const dep = zonedDate(day.date, s.depTime, state.trip.timezone);
       const dt = dep.getTime() - Date.now();
       if (dt > TRANSIT_MAX_AHEAD || dt < -TRANSIT_MAX_BEHIND) { const alt = await safeTransitous(day, s); onSeg(s, alt.unknown ? { unknown: 'range' } : alt); }
