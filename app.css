@@ -217,6 +217,10 @@ input[type="password"], input[type="text"], input[type="number"] { height: 40px;
 .leaflet-popup-content-wrapper { border-radius: 10px; box-shadow: var(--shadow-float); }
 .leaflet-popup-content { margin: 8px 12px; font-size: 13px; line-height: 1.5; }
 .leaflet-control-attribution { font-size: 10px; }
+/* Google 정보창은 흰 배경이라 다크 테마의 밝은 글자색을 덮어쓴다 */
+.gm-style-iw, .gm-style-iw-d { color: #171717 !important; font-family: var(--font); font-size: 13px; line-height: 1.5; }
+.gm-style-iw .pop-see { color: #525252; }
+.gm-style-iw a { color: #1d4ed8; }
 .leaflet-bar { border: 0 !important; box-shadow: var(--shadow-float) !important; border-radius: 8px !important; overflow: hidden; }
 .leaflet-bar a { width: 36px !important; height: 36px !important; line-height: 36px !important; color: #171717 !important; border-bottom-color: rgba(23, 23, 23, 0.08) !important; }
 
