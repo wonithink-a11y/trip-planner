@@ -42,7 +42,9 @@
     "presidio": {"name": "프레시디오", "query": "Presidio Visitor Center, San Francisco", "feeUSD": 0, "area": "SF 프레시디오·금문교", "stay": 45},
     "sausalito": {"name": "소살리토 페리 선착장", "query": "Sausalito Ferry Terminal", "area": "소살리토", "stay": 150},
     "embBart": {"name": "Embarcadero BART역", "query": "Embarcadero BART Station, San Francisco", "area": "SF 엠바카데로", "stay": 10},
-    "boudin": {"name": "부댕 베이커리(사워도우 빵)", "query": "Boudin Bakery, 160 Jefferson St, San Francisco", "area": "SF 피셔맨스 워프", "stay": 60},
+    "boudin": {"name": "부댕 베이커리(사워도우 빵)", "query": "Boudin Bakery, 160 Jefferson St, San Francisco", "area": "SF 피셔맨스 워프", "stay": 60, "food": {"meal": "점심", "cuisine": "베이커리·수프", "dishes": ["빵 그릇 클램 차우더", "사워도우 빵"], "rating": null, "priceLevel": null, "note": "알려진 메뉴(미확인). 점심 피크엔 줄이 길 수 있음"}},
+    "tadich": {"name": "Tadich Grill(해산물)", "query": "Tadich Grill, 240 California St, San Francisco", "area": "SF 금융가", "stay": 75, "food": {"meal": "저녁", "cuisine": "해산물·미국식", "dishes": ["치오피노", "행타운 프라이"], "rating": null, "priceLevel": null, "note": "알려진 메뉴(미확인). 영업일·예약 여부 확인"}},
+    "rg": {"name": "R&G Lounge(광둥식)", "query": "R&G Lounge, 631 Kearny St, San Francisco", "area": "SF 차이나타운", "stay": 75, "food": {"meal": "저녁", "cuisine": "광둥식", "dishes": ["소금후추 게", "R&G 스페셜 비프"], "rating": null, "priceLevel": null, "note": "알려진 메뉴(미확인). 영업일·예약 여부 확인"}},
     "ghirardelli": {"name": "기라델리 스퀘어", "query": "Ghirardelli Square, San Francisco", "feeUSD": 0, "area": "SF 피셔맨스 워프", "stay": 60},
     "musee": {"name": "뮤제 메카니크(옛 오락기)", "query": "Musée Mécanique, Pier 45, San Francisco", "feeUSD": 0, "area": "SF 피셔맨스 워프", "stay": 40},
     "teagarden": {"name": "재패니즈 티 가든", "query": "Japanese Tea Garden, Golden Gate Park, San Francisco", "feeUSD": null, "area": "SF 골든게이트 파크", "stay": 45},
@@ -211,14 +213,16 @@
       {"place": "diridon", "time": null, "mode": "walk", "note": "걸어서 7분. Caltrain 공휴일 시간표 확인"},
       {"place": "caltrainSF", "time": null, "mode": "transit", "note": "Caltrain", "transitModes": ["RAIL"]},
       {"place": "hotelSF", "time": null, "mode": "uber", "stay": 90, "note": "짐 때문에 우버. 체크인 후 휴식. 아침거리는 근처 Trader Joe's·Target(지도 표시)"},
-      {"place": "unionsq", "time": null, "mode": "walk", "note": "저녁 산책·식사"},
-      {"place": "hotelSF", "time": null, "mode": "walk"}
+      {"place": "unionsq", "time": null, "mode": "walk", "note": "저녁 산책"},
+      {"place": "tadich", "time": null, "mode": "walk", "note": "저녁 식사. 평점·가격은 지도에서 확인"},
+      {"place": "hotelSF", "time": null, "mode": "transit"}
     ] },
     {"day": 4, "date": "2027-02-16", "title": "케이블카·피셔맨스 워프", "stops": [
       {"place": "hotelSF", "time": "09:30", "mode": null},
       {"place": "powell", "time": null, "mode": "walk", "note": "케이블카 대기 줄. 요금·1일권 확인"},
       {"place": "lombard", "time": null, "mode": "transit", "note": "파월-하이드 케이블카, 하이드 & 롬바드에서 내림", "transitModes": ["FUNICULAR"]},
-      {"place": "ghirardelli", "time": null, "mode": "walk", "note": "점심·초콜릿 가게"},
+      {"place": "ghirardelli", "time": null, "mode": "walk", "note": "초콜릿 가게·간식"},
+      {"place": "boudin", "time": null, "mode": "walk", "note": "점심(빵 그릇 클램 차우더)"},
       {"place": "musee", "time": null, "mode": "walk", "note": "입장 무료, 게임은 동전"},
       {"place": "pier39", "time": null, "mode": "walk", "note": "바다사자"},
       {"place": "hotelSF", "time": null, "mode": "transit"}
@@ -236,6 +240,7 @@
       {"place": "academy", "time": "09:45", "mode": "uber", "note": "열대우림 돔 먼저. 점심은 관내 카페. 개관 시각 확인"},
       {"place": "sfmoma", "time": "14:00", "mode": "uber", "note": "목요일 12시 개관 확인. 공원에서 우버 25분"},
       {"place": "chinatown", "time": null, "mode": "walk", "note": "예르바 부에나 가든은 SFMOMA 바로 앞이라 시간 되면 잠깐"},
+      {"place": "rg", "time": null, "mode": "walk", "note": "저녁 식사. 평점·가격은 지도에서 확인"},
       {"place": "hotelSF", "time": null, "mode": "walk"}
     ] },
     {"day": 7, "date": "2027-02-19", "title": "팰리스·금문교·페리빌딩", "stops": [

@@ -394,3 +394,8 @@ input:not([type="checkbox"]):not([type="radio"]), select { border-color: var(--l
 .nearby li > div { flex: 1; min-width: 0; }
 .near-ic { width: 22px; height: 22px; border-radius: 50%; border: 2px dashed #5f6368; color: #5f6368; display: grid; place-items: center; font-size: 10px; flex: none; }
 .nearby p.muted { margin: 6px 0 0; font-size: 12px; }
+
+/* 식당 정보 */
+.food { margin-top: 4px; display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 13px; color: var(--text-2); }
+.food .dishes, .food > .muted:last-child { flex-basis: 100%; }
+.food .dishes { color: var(--text-1, inherit); }

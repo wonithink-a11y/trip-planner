@@ -15,6 +15,7 @@ const DEFAULT_SETTINGS = { people: 3, engine: 'auto', apiKey: '', currency: 'USD
 const GPLACE_COORD_TTL = 30 * 864e5; // Google 좌표는 30일까지만 보관 (Place ID는 무기한 허용)
 
 const state = {
+  gLive: {},
   showNearby: LS.get(KEY.nearby, true), nearby: [],
   trip: null, geo: {}, osmPre: {}, osmLive: LS.get(KEY.osm, {}), trLive: LS.get(KEY.transit, {}),
   settings: { ...DEFAULT_SETTINGS, ...LS.get(KEY.settings, {}), uber: { ...DEFAULT_SETTINGS.uber, ...(LS.get(KEY.settings, {}).uber || {}) } },
@@ -597,6 +598,39 @@ function feeText(p) {
   const n = state.settings.people;
   return `<span class="num">입장료 ${fmtUSD(p.feeUSD)} × ${n}명 = ${fmtUSD(round2(p.feeUSD * n))}</span>`;
 }
+const PRICE_TXT = { FREE: '무료', INEXPENSIVE: '$', MODERATE: '$$', EXPENSIVE: '$$$', VERY_EXPENSIVE: '$$$$' };
+/** 식당 정보 줄. Google 모드에서 받은 평점·가격대는 메모리에만 두고 저장하지 않는다. */
+function foodHTML(id, pl) {
+  const f = pl.food; if (!f) return '';
+  const live = state.gLive[id];
+  const rating = live?.rating != null ? `<span class="num">★ ${live.rating.toFixed(1)}${live.count ? ` (${live.count.toLocaleString()})` : ''}</span><span class="muted">Google</span>` : f.rating != null ? `<span class="num">★ ${f.rating}</span>` : '<span class="muted">평점 미확인</span>';
+  const price = live?.price ? `<span class="num">${PRICE_TXT[live.price] || ''}</span>` : f.priceLevel != null ? `<span class="num">${'$'.repeat(f.priceLevel)}</span>` : '<span class="muted">가격 미확인</span>';
+  const open = live?.open != null ? `<span class="${live.open ? '' : 'caution-text'}">${live.open ? '영업 중' : '영업 종료'}</span>` : '';
+  return `<div class="food" data-food="${esc(id)}"><span>${esc(f.cuisine || '')}</span>${rating}${price}${open}
+    ${f.dishes?.length ? `<div class="dishes">대표 메뉴(미확인): ${f.dishes.map(esc).join(' · ')}</div>` : ''}
+    ${f.note ? `<div class="muted">${esc(f.note)}</div>` : ''}</div>`;
+}
+/** Google 모드일 때 식당 평점·가격대를 불러온다(메모리 보관만). */
+async function gLoadFood(day) {
+  if (state.engine !== 'google') return;
+  const ids = [...new Set(day.stops.map((s) => s.place))].filter((id) => state.trip.places[id]?.food && !(id in state.gLive));
+  if (!ids.length) return;
+  try {
+    await gResolvePlaces(ids);
+    const cache = LS.get(KEY.gplaces, {});
+    const { Place } = await google.maps.importLibrary('places');
+    for (const id of ids) {
+      const pid = cache[id]?.pid; if (!pid) { state.gLive[id] = {}; continue; }
+      try {
+        const pl = new Place({ id: pid });
+        await pl.fetchFields({ fields: ['rating', 'userRatingCount', 'priceLevel'] });
+        let open = null; try { open = (await pl.isOpen()) ?? null; } catch { /* 영업시간 없음 */ }
+        state.gLive[id] = { rating: pl.rating ?? null, count: pl.userRatingCount ?? null, price: pl.priceLevel || null, open };
+      } catch (e) { console.warn('식당 정보 실패', id, e); state.gLive[id] = {}; }
+      document.querySelectorAll(`[data-food="${CSS.escape(id)}"]`).forEach((el) => { el.outerHTML = foodHTML(id, placeOf(id)); });
+    }
+  } catch (e) { console.warn('식당 정보 실패', e); }
+}
 function stopMetaHTML(pl) {
   return `${feeText(pl)}<a class="quiet-link" href="${mapsSearchURL(pl)}" target="_blank" rel="noopener">지도${icon('ext', 12)}</a>`;
 }
@@ -629,6 +663,7 @@ function renderDay() {
       <span class="marker${hotel ? ' hotel' : ''}">${hotel ? BED : labels[idx]}</span>
       <div class="stop-body"><div class="name">${esc(pl.name)}</div>
         <div class="meta">${stopMetaHTML(pl)}</div>
+        ${foodHTML(s.place, pl)}
         ${s.note ? `<div class="note${isCaution(s.note) ? ' caution' : ''}">${esc(s.note)}</div>` : ''}
         <div class="eta" data-eta="${idx}"></div>
         ${guideOf(s.place) ? `<button type="button" class="guide-btn" data-guide="${esc(s.place)}" aria-expanded="${state.openGuides.has(s.place)}">볼 것·주의할 것${icon(state.openGuides.has(s.place) ? 'up' : 'down', 14)}</button>${state.openGuides.has(s.place) ? guideHTML(s.place) : ''}` : ''}
@@ -670,6 +705,7 @@ function renderDay() {
   updateTimes();
   drawDayOnMap(day, labels);
   resolveRoutes(day);
+  gLoadFood(day);
   loadWeather(day);
   const tab = $(`#tab${state.dayIdx}`); tab?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: SMOOTH() });
 }
@@ -1602,7 +1638,7 @@ function onGoogleFailure(msg) {
   state.view?.clear();
   const el = $('#map'); const fresh = el.cloneNode(false); el.replaceWith(fresh);
   state.view = window.L ? new LeafletView(fresh) : null; state.engine = state.view ? 'osm' : 'none';
-  state.gPlaceCoords = {};
+  state.gPlaceCoords = {}; state.gLive = {};
   renderBadge(); renderDay();
 }
 function renderBadge() {
