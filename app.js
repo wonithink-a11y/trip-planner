@@ -17,6 +17,7 @@ const GPLACE_COORD_TTL = 30 * 864e5; // Google 좌표는 30일까지만 보관 (
 const state = {
   minRating: LS.get(KEY.minRating, 0),
   gLive: {},
+  gHours: {},
   showNearby: LS.get(KEY.nearby, true), nearby: [],
   trip: null, geo: {}, osmPre: {}, osmLive: LS.get(KEY.osm, {}), trLive: LS.get(KEY.transit, {}),
   settings: { ...DEFAULT_SETTINGS, ...LS.get(KEY.settings, {}), uber: { ...DEFAULT_SETTINGS.uber, ...(LS.get(KEY.settings, {}).uber || {}) } },
@@ -464,6 +465,7 @@ const ICON = {
   bed: '<path d="M2 4v16"/><path d="M2 8h18a2 2 0 0 1 2 2v10"/><path d="M2 17h20"/><path d="M6 8v9"/>',
   ext: '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
   nav: '<polygon points="3 11 22 2 13 21 11 13 3 11"/>',
+  drag: '<path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01"/>',
   up: '<path d="m18 15-6-6-6 6"/>',
   down: '<path d="m6 9 6 6 6-6"/>',
   x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
@@ -683,6 +685,28 @@ function foodHTML(id, pl) {
     ${f.note ? `<div class="muted">${esc(f.note)}</div>` : ''}</div>`;
 }
 /** 버튼을 눌렀을 때만 이 날 식당 평점·가격대를 불러온다(메모리 보관만, 호출 횟수는 설정에서 확인). */
+/** Google 모드: 식당이 아닌 장소의 운영시간을 불러온다(메모리 보관만, 저장 안 함). */
+async function gLoadHours(day) {
+  if (state.engine !== 'google') return;
+  const ids = hoursTargets(day); if (!ids.length) return;
+  try {
+    await gResolvePlaces(ids);
+    const cache = LS.get(KEY.gplaces, {});
+    const { Place } = await google.maps.importLibrary('places');
+    for (const id of ids) {
+      const pid = cache[id]?.pid; if (!pid) { state.gHours[id] = null; continue; }
+      try { const pl = new Place({ id: pid }); gCount('places'); await pl.fetchFields({ fields: ['regularOpeningHours'] }); state.gHours[id] = hoursFromGoogle(pl.regularOpeningHours); }
+      catch (e) { console.warn('운영시간 실패', id, e); state.gHours[id] = null; }
+    }
+  } catch (e) { console.warn('운영시간 실패', e); }
+}
+const hoursTargets = (day) => [...new Set(day.stops.map((s) => s.place))].filter((id) => { const p = state.trip.places[id]; return p && !p.food && p.type !== 'hotel' && !normHours(p.hours) && !(id in state.gHours); });
+async function loadHours() {
+  const day = state.trip.days[state.dayIdx];
+  const btn = document.querySelector('[data-load-hours]'); if (btn) { btn.disabled = true; btn.textContent = '불러오는 중…'; }
+  await gLoadHours(day);
+  if (state.trip.days[state.dayIdx] === day) { const keep = $('#day').scrollTop; renderDay(); $('#day').scrollTop = keep; }
+}
 async function loadRatings() {
   const day = state.trip.days[state.dayIdx];
   const btn = document.querySelector('[data-load-ratings]'); if (btn) { btn.disabled = true; btn.textContent = '불러오는 중…'; }
@@ -692,7 +716,7 @@ async function loadRatings() {
 function ratingCostEstimate(day) {
   const stops = [...new Set(day.stops.map((s) => s.place))].filter((id) => state.trip.places[id]?.food && !(id in state.gLive)).length;
   const near = nearbyOf(day).filter((n) => n.cat === 'food' && !(`near-${n.id}` in state.gLive)).length;
-  return stops * 3 + near; // 식당 일정당 최대 3건(ID 확인·평점·영업 여부), 후보당 1건
+  return stops * 2 + near; // 식당 일정당 최대 2건(ID 확인, 평점·영업시간), 후보당 1건
 }
 /** Google 모드일 때 식당 평점·가격대를 불러온다(메모리 보관만). */
 async function gLoadFood(day) {
@@ -707,9 +731,9 @@ async function gLoadFood(day) {
       const pid = cache[id]?.pid; if (!pid) { state.gLive[id] = {}; continue; }
       try {
         const pl = new Place({ id: pid });
-        gCount('places'); await pl.fetchFields({ fields: ['rating', 'userRatingCount', 'priceLevel'] });
-        let open = null; try { gCount('places'); open = (await pl.isOpen()) ?? null; } catch { /* 영업시간 없음 */ }
-        state.gLive[id] = { rating: pl.rating ?? null, count: pl.userRatingCount ?? null, price: pl.priceLevel || null, open };
+        gCount('places'); await pl.fetchFields({ fields: ['rating', 'userRatingCount', 'priceLevel', 'regularOpeningHours'] });
+        const hours = hoursFromGoogle(pl.regularOpeningHours); state.gHours[id] = hours; // 영업 여부는 같은 요청의 영업시간으로 계산(별도 호출 없음)
+        state.gLive[id] = { rating: pl.rating ?? null, count: pl.userRatingCount ?? null, price: pl.priceLevel || null, open: hours ? openNow(hours) : null };
       } catch (e) { console.warn('식당 정보 실패', id, e); state.gLive[id] = {}; }
       document.querySelectorAll(`[data-food="${CSS.escape(id)}"]`).forEach((el) => { el.outerHTML = foodHTML(id, placeOf(id)); });
     }
@@ -984,6 +1008,59 @@ function tzNote(day) {
   const hm = min2hm(((kr % 1440) + 1440) % 1440);
   return `<span class="tz" title="현지 시각에 ${diff}시간을 더하면 한국 시각이에요">한국은 ${Math.abs(diff)}시간 ${diff > 0 ? '빠름' : '느림'} · 현지 정오 = 한국 ${next ? '다음 날 ' : prev ? '전날 ' : ''}${hm}</span>`;
 }
+/* ---------------- 운영시간: 확인한 값(trip.json hours)이나 Google에서 불러온 값으로만 경고한다 ---------------- */
+// hours 형식: { "0": [["10:00","17:00"]], ..., "6": [...] }  키=요일(0=일요일). 빈 배열=그날 휴무, 키 없음=미확인. 닫는 시각이 여는 시각보다 이르면 다음 날 새벽까지.
+function normHours(h) {
+  if (!h || typeof h !== 'object') return null;
+  const out = {}; let any = false;
+  for (let d = 0; d < 7; d++) {
+    const v = h[d] ?? h[String(d)]; if (!Array.isArray(v)) continue;
+    out[d] = v.filter((r) => Array.isArray(r) && /^\d\d:\d\d$/.test(r[0]) && /^\d\d:\d\d$/.test(r[1])).map(([a, b]) => { const o = hm2min(a); let c = hm2min(b); if (c <= o) c += 1440; return [o, c]; });
+    any = true;
+  }
+  return any ? out : null;
+}
+function hoursFromGoogle(roh) {
+  const periods = roh?.periods; if (!periods?.length) return null;
+  const out = { 0: [], 1: [], 2: [], 3: [], 4: [], 5: [], 6: [] };
+  for (const pr of periods) {
+    if (!pr.open) continue;
+    const o = pr.open.hour * 60 + pr.open.minute;
+    if (!pr.close) { if (periods.length === 1) for (let d = 0; d < 7; d++) out[d] = [[0, 1440]]; continue; } // 24시간 영업
+    let c = pr.close.hour * 60 + pr.close.minute + 1440 * ((pr.close.day - pr.open.day + 7) % 7);
+    if (c <= o) c += 1440;
+    out[pr.open.day].push([o, c]);
+  }
+  return out;
+}
+const hoursOf = (id) => normHours(state.trip.places[id]?.hours) || state.gHours[id] || null;
+function hoursSource(id) { return normHours(state.trip.places[id]?.hours) ? '입력한 운영시간' : 'Google 운영시간'; }
+function dayIntervals(hours, wd) {
+  const today = hours[wd] || [], prev = (hours[(wd + 6) % 7] || []).filter(([, c]) => c > 1440).map(([, c]) => [0, c - 1440]);
+  return [...prev, ...today].sort((a, b) => a[0] - b[0]);
+}
+function openNow(hours) {
+  const tz = state.trip.timezone, now = new Date(Date.now() + tzOffsetMin(new Date(), tz) * 60000);
+  const m = now.getUTCHours() * 60 + now.getUTCMinutes();
+  return dayIntervals(hours, now.getUTCDay()).some(([o, c]) => m >= o && m < c);
+}
+/** 도착 예상 시각이 운영시간과 맞지 않으면 문구를 돌려준다. 운영시간을 모르면 아무 말도 하지 않는다 */
+function hoursNote(day, idx, x) {
+  const id = day.stops[idx].place, pl = placeOf(id);
+  if (pl.type === 'hotel') return null;
+  const hours = hoursOf(id); if (!hours || !day.date) return null;
+  const wd = new Date(`${day.date}T12:00:00Z`).getUTCDay();
+  if (!(wd in hours) && !hours[(wd + 6) % 7]?.some(([, c]) => c > 1440)) return null;
+  const iv = dayIntervals(hours, wd), src = hoursSource(id);
+  const txt = iv.map(([o, c]) => `${min2hm(o)}~${min2hm(c)}`).join(', ');
+  if (!iv.length) return { warn: true, html: `이 요일은 휴무로 나와요 (${src})` };
+  const a = x.start; if (a == null) return { warn: false, html: `운영 ${txt}` };
+  const stay = x.stay || 0;
+  const hit = iv.find(([o, c]) => a >= o && a < c);
+  if (hit) return stay && a + stay > hit[1] + 5 ? { warn: true, html: `${min2hm(hit[1])}에 닫아요. 머무는 시간이 모자라요 (운영 ${txt}, ${src})` } : { warn: false, html: `운영 ${txt}` };
+  const next = iv.find(([o]) => o > a);
+  return next ? { warn: true, html: `도착 예상 ${min2hm(a)}엔 아직 닫혀 있고 ${min2hm(next[0])}에 열어요 (운영 ${txt}, ${src})` } : { warn: true, html: `도착 예상 ${min2hm(a)}엔 이미 닫아요 (운영 ${txt}, ${src})` };
+}
 function updateTimes() {
   if (state.dayIdx < 0) return;
   const day = state.trip.days[state.dayIdx];
@@ -1000,6 +1077,8 @@ function updateTimes() {
     if (idx > 0 && idx < day.stops.length - 1 && x.stay && !s.leave) bits.push(`<span>머무름 ${fmtDur(x.stay * 60)}</span>`);
     if (x.late) bits.push(`<span class="caution-text">도착 예상 ${min2hm(x.arr)}, ${fmtDur(x.late * 60)} 늦음</span>`);
     else if (x.wait >= 30) bits.push(`<span>도착 예상 ${min2hm(x.arr)}, 여유 ${fmtDur(x.wait * 60)}</span>`);
+    const hn = hoursNote(day, idx, x);
+    if (hn) bits.push(`<span class="${hn.warn ? 'caution-text' : ''}">${esc(hn.html)}</span>`);
     eEl.innerHTML = bits.join('');
   });
 }
@@ -1136,7 +1215,7 @@ function nearbyHTML(day) {
     <ul>${list.map((n) => `<li><span class="near-ic" aria-hidden="true">${NEAR_ICON[n.cat] || '·'}</span>
       <div><b>${esc(n.name)}</b><span class="muted"> ${NEAR_LABEL[n.cat] || ''} · ${esc(placeOf(n.from).name)}에서 약 ${nearDist(n)}${nearRating(n)}</span>${n.note ? `<div class="muted">${esc(n.note)}</div>` : ''}</div>
       <span class="near-acts"><button class="btn-ghost sm" type="button" data-near-add="${esc(n.id)}">일정에 넣기</button><a class="quiet-link" href="${mapsSearchURL(n)}" target="_blank" rel="noopener">지도${icon('ext', 12)}</a></span></li>`).join('')}</ul>
-    ${state.engine === 'google' ? `<div class="near-load"><button class="btn-ghost sm" type="button" data-load-ratings${ratingCostEstimate(day) ? '' : ' disabled'}>Google 평점 불러오기${ratingCostEstimate(day) ? ` (약 ${ratingCostEstimate(day)}건 호출)` : ' (불러옴)'}</button></div><label class="near-filter">식당 Google 평점 <select data-near-min aria-label="식당 최소 평점">${[0, 4, 4.3, 4.5].map((v) => `<option value="${v}"${v === state.minRating ? ' selected' : ''}>${v ? `${v} 이상` : '전체'}</option>`).join('')}</select></label>` : '<p class="muted">Google 모드(설정에 API 키)를 켜면 식당 평점·가격대를 불러와 최소 평점으로 걸러 볼 수 있어요.</p>'}
+    ${state.engine === 'google' ? `<div class="near-load"><button class="btn-ghost sm" type="button" data-load-ratings${ratingCostEstimate(day) ? '' : ' disabled'}>Google 평점 불러오기${ratingCostEstimate(day) ? ` (약 ${ratingCostEstimate(day)}건 호출)` : ' (불러옴)'}</button> <button class="btn-ghost sm" type="button" data-load-hours${hoursTargets(day).length ? '' : ' disabled'}>운영시간 불러오기${hoursTargets(day).length ? ` (약 ${hoursTargets(day).length * 2}건 호출)` : ' (불러옴)'}</button></div><label class="near-filter">식당 Google 평점 <select data-near-min aria-label="식당 최소 평점">${[0, 4, 4.3, 4.5].map((v) => `<option value="${v}"${v === state.minRating ? ' selected' : ''}>${v ? `${v} 이상` : '전체'}</option>`).join('')}</select></label>` : '<p class="muted">Google 모드(설정에 API 키)를 켜면 식당 평점·가격대를 불러와 최소 평점으로 걸러 볼 수 있어요.</p>'}
     <p class="muted">거리는 직선×1.3 추정이고 운영시간은 미확인이에요. 위치는 OpenStreetMap 기준이에요.</p></section>`;
 }
 
@@ -1572,6 +1651,7 @@ function editRowHTML(day, idx) {
     <label>시각<input type="time" data-edit="time" data-idx="${idx}" value="${esc(s.time || '')}" step="300"></label>
     ${staySel}
     <span class="edit-btns">
+      <button type="button" class="icon-btn sm drag-handle" data-drag="${idx}" aria-label="끌어서 순서 바꾸기" title="끌어서 순서 바꾸기">${icon('drag', 16)}</button>
       <button type="button" class="icon-btn sm" data-act="up" data-idx="${idx}" ${idx === 0 ? 'disabled' : ''} aria-label="위로">${icon('up', 16)}</button>
       <button type="button" class="icon-btn sm" data-act="down" data-idx="${idx}" ${idx === n - 1 ? 'disabled' : ''} aria-label="아래로">${icon('down', 16)}</button>
       <button type="button" class="icon-btn sm danger" data-act="del" data-idx="${idx}" ${n <= 1 ? 'disabled' : ''} aria-label="${esc(pl.name)} 빼기">${icon('x', 16)}</button>
@@ -1732,6 +1812,49 @@ function handleSharedPlan() {
   });
   document.body.append(box);
 }
+
+/* ---------------- 끌어서 순서 바꾸기(마우스·터치 공통, 손잡이를 잡고 끈다) ---------------- */
+function moveStop(day, from, to) {
+  const st = day.stops, [x] = st.splice(from, 1); st.splice(to, 0, x);
+  st.forEach((s, k) => { if (k > 0 && s.mode === 'walk') s.mode = autoMode(st[k - 1].place, s.place); });
+  normalizeModes(day); commitDay(day);
+}
+function startDrag(e, handle) {
+  if (e.button != null && e.button !== 0) return;
+  const li = handle.closest('.stop'); const box = $('#day'); if (!li || !box) return;
+  e.preventDefault();
+  const items = [...box.querySelectorAll('.stop')], from = items.indexOf(li); if (from < 0) return;
+  const st0 = box.scrollTop, y0 = e.clientY;
+  const mid = items.map((el) => { const r = el.getBoundingClientRect(); return r.top + st0 + r.height / 2; });
+  let target = from, last = e.clientY, raf = 0;
+  handle.setPointerCapture?.(e.pointerId);
+  li.classList.add('dragging'); document.body.classList.add('is-dragging');
+  const paint = () => {
+    const dy = last - y0 + (box.scrollTop - st0);
+    li.style.transform = `translateY(${dy}px)`;
+    const cur = mid[from] + dy; target = 0;
+    items.forEach((_, k) => { if (k !== from && mid[k] < cur) target++; });
+    items.forEach((el, k) => el.classList.remove('drop-before', 'drop-after'));
+    const others = items.filter((_, k) => k !== from);
+    if (target === 0) others[0]?.classList.add('drop-before'); else others[target - 1]?.classList.add('drop-after');
+  };
+  const tick = () => { // 위·아래 가장자리에 가까우면 목록을 스크롤
+    const r = box.getBoundingClientRect();
+    if (last < r.top + 48) box.scrollTop -= 8; else if (last > r.bottom - 48) box.scrollTop += 8;
+    paint(); raf = requestAnimationFrame(tick);
+  };
+  raf = requestAnimationFrame(tick);
+  const move = (ev) => { last = ev.clientY; };
+  const end = (ev) => {
+    cancelAnimationFrame(raf);
+    handle.removeEventListener('pointermove', move); handle.removeEventListener('pointerup', end); handle.removeEventListener('pointercancel', end);
+    document.body.classList.remove('is-dragging');
+    items.forEach((el) => { el.classList.remove('dragging', 'drop-before', 'drop-after'); el.style.transform = ''; });
+    if (ev.type === 'pointerup' && target !== from) moveStop(state.trip.days[state.dayIdx], from, target);
+  };
+  handle.addEventListener('pointermove', move); handle.addEventListener('pointerup', end); handle.addEventListener('pointercancel', end);
+}
+document.addEventListener('pointerdown', (e) => { const h = e.target.closest('[data-drag]'); if (h) startDrag(e, h); });
 
 function onEditAction(act, idx) {
   const day = state.trip.days[state.dayIdx];
@@ -2012,7 +2135,7 @@ function onGoogleFailure(msg) {
   state.view?.clear();
   const el = $('#map'); const fresh = el.cloneNode(false); el.replaceWith(fresh);
   state.view = window.L ? new LeafletView(fresh) : null; state.engine = state.view ? 'osm' : 'none';
-  state.gPlaceCoords = {}; state.gLive = {};
+  state.gPlaceCoords = {}; state.gLive = {}; state.gHours = {};
   renderBadge(); renderDay();
 }
 function renderBadge() {
@@ -2262,7 +2385,7 @@ document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-near-add]');
   if (b) { e.preventDefault(); addNearToDay(b.dataset.nearAdd, b.dataset.nearPos != null ? +b.dataset.nearPos : undefined); state.view?.map?.closePopup?.(); }
 });
-document.addEventListener('click', (e) => { if (e.target.closest('[data-load-ratings]')) loadRatings(); });
+document.addEventListener('click', (e) => { if (e.target.closest('[data-load-ratings]')) loadRatings(); else if (e.target.closest('[data-load-hours]')) loadHours(); });
 document.addEventListener('change', (e) => {
   const sel = e.target.closest('[data-near-min]'); if (!sel) return;
   state.minRating = +sel.value; LS.set(KEY.minRating, state.minRating);

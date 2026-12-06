@@ -267,6 +267,12 @@ input[type="password"], input[type="text"], input[type="number"] { height: 40px;
 .edit-btns { display: inline-flex; gap: 2px; margin-left: auto; }
 .icon-btn.sm { width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--card); }
 .icon-btn.sm:disabled { opacity: 0.35; cursor: default; }
+.drag-handle { touch-action: none; cursor: grab; }
+.drag-handle svg { stroke-width: 3; }
+body.is-dragging { user-select: none; cursor: grabbing; }
+.stop.dragging { position: relative; z-index: 5; background: var(--card); border-radius: 10px; box-shadow: var(--shadow-float); opacity: 0.95; }
+.stop.drop-before { box-shadow: 0 -3px 0 0 var(--accent); }
+.stop.drop-after { box-shadow: 0 3px 0 0 var(--accent); }
 .icon-btn.danger { color: var(--caution); }
 .add-stop { margin-top: 20px; padding: 16px; border: 1px solid var(--line-2); border-radius: var(--radius); background: var(--card); }
 .add-stop h3 { font-size: 15px; font-weight: 500; margin: 0 0 8px; }
