@@ -728,6 +728,7 @@ function renderDay() {
         ${stay ? `<span class="stay">${BED}${esc(stay.name)}</span>` : '<span class="stay">숙박 없음</span>'}
         ${lodgingPickHTML(day)}
         <span class="wx" id="wx"></span>
+        ${tzNote(day)}
         <button class="btn-ghost sm" type="button" data-act="share-day">일정 공유</button>
         ${mapsDayURL(day) ? `<a class="quiet-link day-dir" href="${mapsDayURL(day)}" target="_blank" rel="noopener" title="자동차 기준, 경유지 최대 9곳. 대중교통 구간은 반영되지 않아요">${icon('nav', 13)}Google 지도로 하루 열기</a>` : ''}
       </div>
@@ -927,6 +928,16 @@ function updateSeg(seg) {
 }
 
 /* 장소별 시각: 정한 시각은 그대로, 없으면 "약 HH:MM"(계산값). 늦거나 여유가 많으면 알려준다 */
+/** 현지와 한국의 시차 안내(여행 타임존이 한국이면 표시하지 않는다) */
+function tzNote(day) {
+  const tz = state.trip.timezone; if (!tz || tz === 'Asia/Seoul' || !day.date) return '';
+  const noon = new Date(`${day.date}T12:00:00Z`);
+  const diff = (tzOffsetMin(noon, 'Asia/Seoul') - tzOffsetMin(noon, tz)) / 60; // 한국이 몇 시간 빠른가
+  if (!Number.isFinite(diff) || diff === 0) return '';
+  const kr = 12 * 60 + diff * 60, next = kr >= 1440, prev = kr < 0;
+  const hm = min2hm(((kr % 1440) + 1440) % 1440);
+  return `<span class="tz" title="현지 시각에 ${diff}시간을 더하면 한국 시각이에요">한국은 ${Math.abs(diff)}시간 ${diff > 0 ? '빠름' : '느림'} · 현지 정오 = 한국 ${next ? '다음 날 ' : prev ? '전날 ' : ''}${hm}</span>`;
+}
 function updateTimes() {
   if (state.dayIdx < 0) return;
   const day = state.trip.days[state.dayIdx];
