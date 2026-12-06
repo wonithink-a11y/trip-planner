@@ -928,6 +928,7 @@ function renderDay() {
         <span class="wx" id="wx"></span>
         ${tzNote(day)}
         <button class="btn-ghost sm" type="button" data-act="share-day">일정 공유</button>
+        <button class="btn-ghost sm" type="button" data-act="print-day">인쇄·PDF</button>
         ${mapsDayURL(day) ? `<a class="quiet-link day-dir" href="${mapsDayURL(day)}" target="_blank" rel="noopener" title="자동차 기준, 경유지 최대 9곳. 대중교통 구간은 반영되지 않아요">${icon('nav', 13)}Google 지도로 하루 열기</a>` : ''}
       </div>
     </div>
@@ -2052,6 +2053,8 @@ document.addEventListener('pointerdown', (e) => { const h = e.target.closest('[d
 function onEditAction(act, idx) {
   const day = state.trip.days[state.dayIdx];
   if (act === 'share-day') { shareDay(day); return; }
+  if (act === 'print-day') { printDays([state.dayIdx]); return; }
+  if (act === 'print-all') { printDays(state.trip.days.map((_, k) => k)); return; }
   if (act === 'nearby') { state.showNearby = state.showNearby === false; LS.set(KEY.nearby, state.showNearby); const keep = $('#day').scrollTop; renderDay(); $('#day').scrollTop = keep; return; }
   if (act === 'edit') { state.editing = !state.editing; const keep = $('#day').scrollTop; renderDay(); $('#day').scrollTop = keep; return; }
   if (act === 'reset-day') { if (confirm(`${day.day}일차를 원래 일정으로 되돌릴까요?`)) resetDay(day); return; }
@@ -2284,6 +2287,7 @@ function renderOverview() {
     <div class="day-head">
       <div class="eyebrow">전체 <span>${days.length}일, ${state.settings.people}명</span></div>
       <h2>${first.m}월 ${first.d}일 ${first.wd}요일 ~ ${last.m}월 ${last.d}일 ${last.wd}요일</h2>
+      <div class="head-meta"><button class="btn-ghost sm" type="button" data-act="print-all">전체 일정 인쇄·PDF</button></div>
     </div>
     <section class="today" aria-label="전체 이동 요약">
       <dl class="summary" id="summary"></dl>
@@ -2446,6 +2450,78 @@ async function renderVersion() {
   if (!run && !now) { el.textContent = '앱 버전: 확인할 수 없어요(저장본을 아직 받지 못했어요)'; return; }
   el.textContent = run && now && run !== now ? `앱 버전: ${run} 실행 중 · 새 버전 ${now}을 받았어요. 앱을 완전히 닫았다 다시 열면 적용돼요` : `앱 버전: ${run || now}`;
 }
+/* ---------------- 인쇄·PDF: 하루(또는 전체) 일정을 종이 한 장 형식으로 ---------------- */
+// 브라우저 인쇄 창을 쓴다(대상에서 "PDF로 저장"을 고르면 PDF). 예약 메모는 이 기기 것을 그대로 넣는다.
+const plain = (html) => { const d = document.createElement('div'); d.innerHTML = html; return d.textContent.trim(); };
+/** 인쇄할 날의 구간 경로: 화면에 이미 계산한 결과를 우선 쓰고, 없으면 새로 계산한다(무료 경로는 저장본) */
+async function printSegs(k) {
+  const day = state.trip.days[k];
+  if (state.dayIdx === k && state.segs.length && state.segs.every((x) => x.status !== 'pending')) return state.segs;
+  const ov = state.dayIdx < 0 && state.overview?.[k];
+  if (ov && ov.d === day && ov.segs.every((x) => x.status !== 'pending')) return ov.segs;
+  const segs = buildSegs(day);
+  await routeDay(day, segs, (seg, r) => applyRoute(seg, r));
+  return segs;
+}
+function printFlightHTML(f) {
+  const A = AIRPORT[f.from] || { name: f.from, tz: state.trip.timezone }, B = AIRPORT[f.to] || { name: f.to, tz: state.trip.timezone };
+  const dur = (new Date(f.arrive) - new Date(f.depart)) / 1000;
+  const i = state.trip.flights.indexOf(f), dom = (f.from === 'ICN' || f.to === 'ICN') && +domOf(i).min > 0 ? plain(domNote(f, i)) : '';
+  return `<div class="p-flight"><b>${esc(f.dir)}</b> ${esc(f.airline || '')} ${esc(f.flightNo || '편명 미확인')} · ${esc(A.name)} ${esc(f.from)} ${fmtAt(f.depart, A.tz)}${f.departEstimated ? '(추정)' : ''} → ${esc(B.name)} ${esc(f.to)} ${fmtAt(f.arrive, B.tz)}${f.arriveEstimated ? '(추정)' : ''} · 비행 ${fmtDur(dur)}${dom ? `<br>${esc(dom)}` : ''}</div>`;
+}
+function printDayHTML(k, segs) {
+  const day = state.trip.days[k], p = dateParts(day.date), tl = dayTimeline(day, segs), st = dayStats(day, segs);
+  const last = placeOf(day.stops[day.stops.length - 1].place);
+  const flights = flightsOfDay(day);
+  const rows = [];
+  day.stops.forEach((s, idx) => {
+    const x = tl[idx], pl = placeOf(s.place);
+    if (idx > 0) {
+      const g = segs[idx - 1], f = segFare(g);
+      const what = g.status === 'ok' ? `${fmtDur(g.seconds)} · ${fmtDist(g.meters)}` : '경로 미확인';
+      const fare = fareKind(g.modeKey) && f.total != null ? ` · ${fmtUSD(f.total)}${f.src === 'estimate' ? '(추정)' : ''}` : '';
+      const zone = segZoneNames(g).length ? ` · ⚠ 주의 구역(${segZoneNames(g).join(', ')}) 지남` : '';
+      rows.push(`<tr class="p-seg"><td></td><td colspan="2">↓ ${esc(g.mode.label)} ${what}${esc(fare)}${g.lines?.length ? ` · ${esc(g.lines.join(' → '))}` : ''}${esc(zone)}${g.stale ? ' · 오프라인 저장본' : ''}</td></tr>`);
+    }
+    const time = s.time || (x.start != null ? `약 ${min2hm(x.start)}` : '');
+    const leave = s.leave || (idx < day.stops.length - 1 && x.dep != null && x.stay >= 30 ? min2hm(x.dep) : '');
+    const notes = [];
+    const r = resvOf(resvKey(day, s.place));
+    if (r && (r.t || r.m)) notes.push(`<b>예약${r.t ? ` ${esc(r.t)}` : ''}</b>${r.m ? ` ${esc(r.m)}` : ''}`);
+    if (s.note) notes.push(`<span class="${isCaution(s.note) ? 'p-warn' : ''}">${esc(s.note)}</span>`);
+    if (x.late) notes.push(`<span class="p-warn">도착 예상 ${min2hm(x.arr)}, ${fmtDur(x.late * 60)} 늦음</span>`);
+    const hn = hoursNote(day, idx, x); if (hn) notes.push(`<span class="${hn.warn ? 'p-warn' : ''}">${esc(hn.html)}</span>`);
+    if ('feeUSD' in pl) notes.push(pl.feeUSD == null ? '입장료 미확인' : pl.feeUSD === 0 ? '무료' : `입장료 1인 ${fmtUSD(pl.feeUSD)}`);
+    rows.push(`<tr class="p-stop"><td class="p-time">${esc(time)}${leave ? `<small>~${esc(leave)}</small>` : ''}</td><td class="p-name">${esc(pl.name)}${pl.type === 'hotel' ? ' <small>(숙소)</small>' : ''}</td><td class="p-note">${notes.join('<br>')}</td></tr>`);
+  });
+  const end = tl[tl.length - 1];
+  return `<section class="p-day">
+    <header><h1>${day.day}일차 · ${p.m}월 ${p.d}일 ${p.wd}요일</h1><h2>${esc(day.title || '')}</h2>
+      <p>${last.type === 'hotel' ? `숙소 ${esc(last.name)}` : '숙박 없음'}${tzNote(day) ? ` · ${esc(plain(tzNote(day)))}` : ''}</p></header>
+    ${flights.filter((f) => !f.from.startsWith('SFO')).map(printFlightHTML).join('')}
+    <table class="p-table"><thead><tr><th>시각</th><th>장소·이동</th><th>예약·메모·주의</th></tr></thead><tbody>${rows.join('')}</tbody></table>
+    ${flights.filter((f) => f.from.startsWith('SFO')).map(printFlightHTML).join('')}
+    <p class="p-sum">이동 ${fmtDur(st.sec)} · ${fmtDist(st.m)} · 교통비 ${fmtUSD(st.transport)}${st.estimated ? '(우버 추정 포함)' : ''} · 입장료 ${fmtUSD(st.adm)} · <b>${state.settings.people}명 합계 ${fmtUSD(round2(st.transport + st.adm))}</b>${end?.start != null && day.stops.length > 1 ? ` · 일정 끝 약 ${min2hm(end.start)}` : ''}${st.unknown ? ` · 경로 미확인 ${st.unknown}구간 제외` : ''}${st.admUnknown.length ? ` · 입장료 미확인 ${esc(st.admUnknown.join(', '))}` : ''}</p>
+  </section>`;
+}
+async function printDays(idxs) {
+  if (state.printing) return;
+  state.printing = true; toast('인쇄할 일정을 준비하고 있어요…');
+  try {
+    const parts = [];
+    for (const k of idxs) parts.push(printDayHTML(k, await printSegs(k)));
+    const src = state.engine === 'google' ? 'Google 경로' : 'OpenStreetMap(FOSSGIS OSRM)·Transitous';
+    const now = new Date().toLocaleString('ko-KR', { year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    let area = $('#printArea');
+    if (!area) { area = document.createElement('div'); area.id = 'printArea'; document.body.append(area); }
+    area.innerHTML = `${parts.join('')}<footer class="p-foot">${esc(state.trip.title || '여행 동선')} · ${now} 출력 · ${state.settings.people}명 기준. 시각은 제안값, 우버 요금은 가정 단가 추정이에요. 요금·운영시간은 출발 전에 다시 확인하세요. 경로 ${esc(src)} · 지도 데이터 © OpenStreetMap contributors</footer>`;
+    document.body.classList.add('printing');
+    window.addEventListener('afterprint', () => { document.body.classList.remove('printing'); area.innerHTML = ''; }, { once: true });
+    window.print();
+  } catch (e) { console.warn('인쇄 실패', e); toast('인쇄를 준비하지 못했어요'); }
+  finally { state.printing = false; }
+}
+
 /* ---------------- 오프라인 준비 ---------------- */
 // 출발 전에 한 번 눌러 두면 일정 데이터·무료 경로(OSRM·Transitous)·날씨·환율·지도 타일을 이 기기에 받아 둔다.
 // Google 경로는 약관상 저장하지 않으므로, 오프라인에서는 무료 지도와 무료 경로 저장본으로 보여준다.
