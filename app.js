@@ -1494,9 +1494,9 @@ function addPanelHTML(day) {
     </div>
     <div class="row"><button type="button" class="btn" data-act="add">이 장소 넣기</button></div>
     <h3>목록에 없는 장소 찾기</h3>
-    <form class="row" id="placeSearch"><input type="text" id="placeQ" placeholder="예: Coit Tower, Boudin Bakery" enterkeyhint="search" aria-label="장소 검색"><button type="submit" class="btn-ghost">검색</button></form>
+    <form class="row" id="placeSearch"><input type="text" id="placeQ" placeholder="이름 입력 또는 Google 지도 공유 텍스트 붙여넣기" enterkeyhint="search" aria-label="장소 검색"><button type="submit" class="btn-ghost">검색</button></form>
     <ul class="search-results" id="searchResults"></ul>
-    <p class="hint">검색은 <a href="https://nominatim.openstreetmap.org/" target="_blank" rel="noopener">OpenStreetMap Nominatim</a>(© OpenStreetMap contributors, ODbL)을 쓰고, 샌프란시스코 베이 지역만 찾아요. 고른 장소는 이 기기에만 저장돼요.</p>
+    <p class="hint">검색은 <a href="https://nominatim.openstreetmap.org/" target="_blank" rel="noopener">OpenStreetMap Nominatim</a>(© OpenStreetMap contributors, ODbL)을 쓰고, 샌프란시스코 베이 지역만 찾아요. Google 지도에서 식당을 <b>공유 → 복사</b>한 뒤 붙여넣어도 돼요(앱을 홈 화면에 설치하면 공유 시트에서 바로 보낼 수 있어요). 고른 장소는 이 기기에만 저장돼요.</p>
   </section>`;
 }
 
@@ -1541,20 +1541,62 @@ function onEditChange(el) {
 }
 
 let lastSearchAt = 0;
+/** Google 지도 공유 텍스트("식당 이름\n주소\nhttps://maps.app.goo.gl/…")에서 이름·좌표를 뽑는다 */
+function parseShared(raw) {
+  const urls = raw.match(/https?:\/\/\S+/g) || [];
+  const lines = raw.replace(/https?:\/\/\S+/g, '\n').split(/\n+/).map((x) => x.trim()).filter(Boolean);
+  let name = lines[0] || '', ll = null;
+  for (const u of urls) {
+    const m = u.match(/\/maps\/place\/([^/@?]+)\/@(-?\d+\.\d+),(-?\d+\.\d+)/);
+    if (m) { try { name = decodeURIComponent(m[1].replace(/\+/g, ' ')); } catch { name = m[1].replace(/\+/g, ' '); } ll = { lat: +m[2], lon: +m[3] }; break; }
+  }
+  return { name, ll };
+}
+async function gSearchHits(q) {
+  const { Place } = await google.maps.importLibrary('places');
+  gCount('places');
+  const { places } = await Place.searchByText({ textQuery: q, fields: ['displayName', 'formattedAddress', 'location'], maxResultCount: 5, region: 'us', locationBias: { center: { lat: 37.77, lng: -122.42 }, radius: 50000 } });
+  return (places || []).map((pl) => { const [lat, lon] = llOf(pl.location); return { lat, lon, name: pl.displayName, display_name: `${pl.displayName}, ${pl.formattedAddress || ''}`.replace(/, $/, '') }; });
+}
 async function searchPlaces(q) {
   const ul = $('#searchResults'); if (!ul || !q.trim()) return;
+  let pre = null;
+  if (/https?:\/\//i.test(q)) { // Google 지도에서 공유(복사)한 텍스트
+    const sh = parseShared(q);
+    if (!sh.name) { ul.innerHTML = '<li class="muted">링크만으로는 장소를 알 수 없어요. 식당 이름이 함께 복사되도록 공유해 주세요.</li>'; return; }
+    q = sh.name; const inp = $('#placeQ'); if (inp) inp.value = q;
+    if (sh.ll) pre = { ...sh.ll, name: sh.name, display_name: sh.name };
+  }
   if (Date.now() - lastSearchAt < 1100) { toast('잠시 후 다시 검색해 주세요'); return; } // Nominatim 이용 정책: 초당 1회 이하
   lastSearchAt = Date.now();
   ul.innerHTML = '<li class="muted">찾는 중…</li>';
   try {
     const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&accept-language=ko,en&viewbox=-123.2,38.2,-121.5,37.0&bounded=1&q=${encodeURIComponent(q.trim())}`;
     const res = await fetch(url); if (!res.ok) throw new Error(`Nominatim ${res.status}`);
-    const list = await res.json();
+    let list = await res.json();
+    let viaGoogle = false;
+    if (!list.length && !pre && state.engine === 'google') { // 무료 검색에 없으면 Google 검색(1회 호출)
+      try { list = await gSearchHits(q.trim()); viaGoogle = list.length > 0; } catch (e) { console.warn('Google 장소 검색 실패', e); }
+    }
+    if (pre) list = [pre, ...list];
     state.searchHits = list;
     ul.innerHTML = list.length
-      ? list.map((r, k) => `<li><div><b>${esc(r.name || r.display_name.split(',')[0])}</b><span>${esc(r.display_name)}</span></div><button type="button" class="btn-ghost sm" data-act="pick" data-idx="${k}">넣기</button></li>`).join('')
+      ? list.map((r, k) => `<li><div><b>${esc(r.name || r.display_name.split(',')[0])}</b><span>${esc(r.display_name)}</span></div><button type="button" class="btn-ghost sm" data-act="pick" data-idx="${k}">넣기</button></li>`).join('') + (viaGoogle ? '<li class="muted">무료 검색에 없어 Google 검색으로 찾았어요.</li>' : '')
       : '<li class="muted">찾지 못했어요. 영어 이름이나 주소로 다시 찾아보세요.</li>';
   } catch (e) { console.warn(e); ul.innerHTML = '<li class="caution-text">검색하지 못했어요. 검색 서버가 바쁘거나 연결이 약해요. 잠시 후 다시 해 보세요.</li>'; }
+}
+/** 안드로이드 공유 시트(PWA share_target)로 들어온 Google 지도 장소를 장소 찾기에 채운다 */
+function handleShare() {
+  const sp = new URLSearchParams(location.search);
+  const raw = [...new Set(['title', 'text', 'url'].map((k) => (sp.get(k) || '').trim()).filter(Boolean))].join('\n');
+  if (!raw) return;
+  history.replaceState(null, '', location.pathname + location.hash);
+  if (state.dayIdx < 0) selectDay(0);
+  state.editing = true; renderDay();
+  const inp = $('#placeQ'); if (!inp) return;
+  inp.value = raw; inp.scrollIntoView({ block: 'center' });
+  toast('공유받은 장소를 찾는 중이에요');
+  searchPlaces(raw);
 }
 function pickSearchHit(k) {
   const r = state.searchHits?.[k]; if (!r) return;
@@ -1960,6 +2002,7 @@ async function main() {
   renderTabs(); renderLegend(); bindUI(); bindSettings(); bindHotelDialog(); renderQuick(); loadFx();
   await startMap();
   selectDay(state.dayIdx);
+  handleShare();
 }
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-near-add]');

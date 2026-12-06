@@ -78,3 +78,4 @@
 - [ ] 출발 전: Cloud 콘솔(API 및 서비스 → 사용량)의 Places·Routes 요청 수와 설정의 "Google API 호출 횟수"를 비교, 예산 알림·할당량 상한·키 리퍼러 제한 설정
 - [ ] 식당 3곳(Tadich·부댕·R&G) 영업일·예약, 평점·가격(Google 모드 또는 지도 링크로 확인)
 - [ ] 숙소 냉장고·전자레인지·조식 포함 여부, 근처 마트(Trader Joe's·Target) 영업시간
+- [x] Google 지도 공유 텍스트 붙여넣기·안드로이드 공유 시트(PWA share_target)로 장소 추가. 실기기 검증 전
