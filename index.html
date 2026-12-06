@@ -108,14 +108,14 @@
 
       <fieldset>
         <legend>Google API 호출 횟수 <small>(이 기기 기준)</small></legend>
-        <p id="usageOut" class="hint"></p>
+        <div id="usageOut" class="usage"></div>
         <div class="grid2">
           <label>콘솔 Places 횟수<input type="number" min="0" name="cons_places" inputmode="numeric"></label>
           <label>콘솔 Routes 횟수<input type="number" min="0" name="cons_routes" inputmode="numeric"></label>
         </div>
         <p id="usageCmp" class="hint"></p>
         <button type="button" class="btn-ghost" id="btnResetUsage">횟수 0으로</button>
-        <p class="hint">Places·Routes 호출을 100회 넘을 때마다 알려줘요. Cloud 콘솔 → API 및 서비스 → 사용량에서 이번 달 같은 API의 요청 수를 보고 위 칸에 넣으면 차이를 계산해요. 콘솔은 몇 시간 늦게 반영되고 다른 기기·다른 키의 호출도 합쳐지므로 작은 차이는 정상이에요. 지도 화면 로드는 세지 않아요.</p>
+        <p class="hint">Places·Routes 호출을 100회 넘을 때마다 알려줘요. Cloud 콘솔 → API 및 서비스 → 사용량에서 이번 달 같은 API의 요청 수를 보고 위 칸에 넣으면 차이를 계산해요. 콘솔은 몇 시간 늦게 반영되고 다른 기기·다른 키의 호출도 합쳐지므로 작은 차이는 정상이에요. 지도 로드(Dynamic Maps)는 이 기기에서 지도를 새로 띄울 때마다 1회로 세요. 무료 한도는 Google 공식 <a href="https://developers.google.com/maps/billing-and-pricing/pricing" target="_blank" rel="noopener">가격표</a> 기준이고, 한도를 넘으면 유료예요. 예산·할당량 상한은 Cloud 콘솔에서 따로 걸어 두세요.</p>
       </fieldset>
 
       <fieldset>

@@ -78,14 +78,32 @@ function decodePolyline(str, precision = 5) {
 let toastTimer;
 /** Google API 호출 횟수를 이 기기 기준으로 세어 Cloud 콘솔 값과 비교할 수 있게 한다(월별, 100회 단위 알림). */
 const monthKey = () => new Date().toISOString().slice(0, 7);
+/* Google 공식 가격표(developers.google.com/maps/billing-and-pricing/pricing, 2026-12 확인): 무료 한도는 SKU별로 매달 따로 주어진다. */
+const G_SKU = {
+  maps: { api: 'Maps JavaScript', name: 'Dynamic Maps(지도 로드)', cap: 10000 },
+  routes: { api: 'Routes', name: 'Compute Routes Essentials', cap: 10000 },
+  ts_pro: { api: 'Places', name: 'Text Search Pro(장소 찾기·좌표)', cap: 5000 },
+  pd_ess: { api: 'Places', name: 'Place Details Essentials(좌표)', cap: 10000 },
+  pd_ent: { api: 'Places', name: 'Place Details Enterprise(평점·운영시간)', cap: 1000 },
+  ts_ent: { api: 'Places', name: 'Text Search Enterprise(주변 평점)', cap: 1000 },
+};
+const G_API_ORDER = ['Maps JavaScript', 'Routes', 'Places'];
 function gUsage() {
   const u = LS.get(KEY.gUsage, null);
-  return u && u.month === monthKey() ? u : { month: monthKey(), places: 0, routes: 0, console: u?.console || null };
+  const cur = u && u.month === monthKey() ? u : { month: monthKey(), places: 0, routes: 0, console: u?.console || null };
+  cur.sku ||= {}; cur.maps ||= 0; return cur;
 }
-function gCount(kind, n = 1) {
-  const u = gUsage(); const before = u[kind] || 0; u[kind] = before + n; LS.set(KEY.gUsage, u);
-  const label = kind === 'places' ? 'Places' : 'Routes';
-  if (Math.floor(u[kind] / 100) > Math.floor(before / 100)) {
+function gCount(kind, n = 1, sku) {
+  const u = gUsage(); const before = u[kind] || 0; u[kind] = before + n;
+  if (sku) u.sku[sku] = (u.sku[sku] || 0) + n;
+  LS.set(KEY.gUsage, u);
+  const label = kind === 'places' ? 'Places' : kind === 'routes' ? 'Routes' : 'Maps';
+  const g = G_SKU[sku || kind];
+  const sb = (u.sku[sku] || 0), sa = sb - n;
+  if (g && sku !== 'maps' && sa < g.cap * 0.8 && sb >= g.cap * 0.8) {
+    toast(`Google ${g.api} ‘${g.name}’ 무료 한도(${g.cap.toLocaleString()}회)의 80%를 넘었어요(이 기기 기준)`, 9000);
+    $('#btnSettings')?.classList.add('alert');
+  } else if (kind !== 'maps' && Math.floor(u[kind] / 100) > Math.floor(before / 100)) {
     toast(`Google ${label} API를 이번 달 ${Math.floor(u[kind] / 100) * 100}회 넘게 불렀어요(이 기기 기준). 설정에서 Cloud 콘솔 횟수와 비교해 보세요`, 9000);
     $('#btnSettings')?.classList.add('alert');
   }
@@ -94,7 +112,18 @@ function gCount(kind, n = 1) {
 function renderUsage() {
   const el = $('#usageOut'); if (!el) return;
   const u = gUsage();
-  el.textContent = `${u.month} · Places ${u.places || 0}회 · Routes ${u.routes || 0}회`;
+  const cnt = { ...u.sku, routes: u.routes || 0, maps: u.maps || 0 };
+  const row = (k) => {
+    const g = G_SKU[k], c = cnt[k] || 0, pct = Math.min(100, (c / g.cap) * 100);
+    return `<div class="u-row${pct >= 80 ? ' hot' : ''}"><div class="u-top"><span>${esc(g.name)}</span><b class="num">${c.toLocaleString()} / ${g.cap.toLocaleString()}</b></div><div class="u-bar" aria-hidden="true"><i style="width:${pct.toFixed(1)}%"></i></div></div>`;
+  };
+  const groups = G_API_ORDER.map((api) => {
+    const keys = Object.keys(G_SKU).filter((k) => G_SKU[k].api === api);
+    let extra = '';
+    if (api === 'Places') { const sum = keys.reduce((a, k) => a + (u.sku[k] || 0), 0), rest = (u.places || 0) - sum; if (rest > 0) extra = `<p class="hint">SKU를 나누기 전에 센 호출 ${rest}회는 위에 포함되지 않아요.</p>`; }
+    return `<div class="u-group"><h4>${esc(api)}</h4>${keys.map(row).join('')}${extra}</div>`;
+  }).join('');
+  el.innerHTML = `<p class="hint">${esc(u.month)} · 이 기기 기준 · 무료 한도는 SKU마다 매달 따로 적용돼요(한도 안이면 무료)</p>${groups}`;
   const c = u.console, cmp = $('#usageCmp'); if (!cmp) return;
   if (!c) { cmp.textContent = ''; return; }
   const d = (k) => (c[k] == null ? '' : `${k === 'places' ? 'Places' : 'Routes'}: 콘솔 ${c[k]} − 이 기기 ${u[k] || 0} = ${c[k] - (u[k] || 0)}`);
@@ -233,13 +262,13 @@ async function gResolvePlaces(ids) {
       let loc, pid = c && c.q === p.query ? c.pid : null;
       if (pid) {
         const place = new Place({ id: pid });
-        gCount('places'); await place.fetchFields({ fields: ['location'] });
+        gCount('places', 1, 'pd_ess'); await place.fetchFields({ fields: ['location'] });
         loc = place.location;
       } else {
         const osm = state.geo[id];
         const req = { textQuery: p.query, fields: ['id', 'location'], maxResultCount: 1, region: 'us' };
         if (osm) req.locationBias = { center: osm, radius: 5000 };
-        gCount('places'); const { places } = await Place.searchByText(req);
+        gCount('places', 1, 'ts_pro'); const { places } = await Place.searchByText(req);
         if (!places?.length) throw new Error('검색 결과 없음');
         pid = places[0].id; loc = places[0].location;
       }
@@ -258,7 +287,7 @@ async function gCompute(req) {
   const memKey = JSON.stringify(req);
   if (state.gRouteMem.has(memKey)) return state.gRouteMem.get(memKey);
   const { Route } = await google.maps.importLibrary('routes');
-  gCount('routes');
+  gCount('routes', 1, 'routes');
   const p = Route.computeRoutes(req).then((r) => r.routes?.[0] || null);
   state.gRouteMem.set(memKey, p); // 세션 메모리에만 보관 (Google 약관상 경로 결과는 저장하지 않음)
   p.catch(() => state.gRouteMem.delete(memKey));
@@ -626,6 +655,7 @@ class GoogleView {
     const { AdvancedMarkerElement } = await google.maps.importLibrary('marker');
     this.AME = AdvancedMarkerElement;
     this.map = new GMap(el, { center: { lat: 37.6, lng: -122.2 }, zoom: 9, mapId: 'DEMO_MAP_ID', disableDefaultUI: true, zoomControl: true, zoomControlOptions: { position: google.maps.ControlPosition?.RIGHT_TOP }, gestureHandling: 'greedy', clickableIcons: false });
+    gCount('maps', 1, 'maps'); // 지도 로드 1회(Dynamic Maps)
     this.info = new google.maps.InfoWindow({ headerDisabled: true, maxWidth: 260 }); // 위쪽 빈 머리글 영역을 없앤다
     this.map.addListener('click', () => this.info.close()); // 머리글(닫기 버튼)이 없으니 지도를 누르면 닫힌다
     this.segLayers = new Map(); this.markers = new Map();
@@ -771,7 +801,7 @@ async function gLoadHours(day) {
     const { Place } = await google.maps.importLibrary('places');
     for (const id of ids) {
       const pid = cache[id]?.pid; if (!pid) { state.gHours[id] = null; continue; }
-      try { const pl = new Place({ id: pid }); gCount('places'); await pl.fetchFields({ fields: ['regularOpeningHours'] }); state.gHours[id] = hoursFromGoogle(pl.regularOpeningHours); }
+      try { const pl = new Place({ id: pid }); gCount('places', 1, 'pd_ent'); await pl.fetchFields({ fields: ['regularOpeningHours'] }); state.gHours[id] = hoursFromGoogle(pl.regularOpeningHours); }
       catch (e) { console.warn('운영시간 실패', id, e); state.gHours[id] = null; }
     }
   } catch (e) { console.warn('운영시간 실패', e); }
@@ -807,7 +837,7 @@ async function gLoadFood(day) {
       const pid = cache[id]?.pid; if (!pid) { state.gLive[id] = {}; continue; }
       try {
         const pl = new Place({ id: pid });
-        gCount('places'); await pl.fetchFields({ fields: ['rating', 'userRatingCount', 'priceLevel', 'regularOpeningHours'] });
+        gCount('places', 1, 'pd_ent'); await pl.fetchFields({ fields: ['rating', 'userRatingCount', 'priceLevel', 'regularOpeningHours'] });
         const hours = hoursFromGoogle(pl.regularOpeningHours); state.gHours[id] = hours; // 영업 여부는 같은 요청의 영업시간으로 계산(별도 호출 없음)
         state.gLive[id] = { rating: pl.rating ?? null, count: pl.userRatingCount ?? null, price: pl.priceLevel || null, open: hours ? openNow(hours) : null };
       } catch (e) { console.warn('식당 정보 실패', id, e); state.gLive[id] = {}; }
@@ -1340,7 +1370,7 @@ async function gLoadNearFood(day) {
     const { Place } = await google.maps.importLibrary('places');
     for (const n of list) {
       try {
-        gCount('places'); const { places } = await Place.searchByText({ textQuery: n.query || n.name, fields: ['id', 'rating', 'userRatingCount', 'priceLevel'], maxResultCount: 1, region: 'us', locationBias: { center: { lat: n.lat, lng: n.lng }, radius: 800 } });
+        gCount('places', 1, 'ts_ent'); const { places } = await Place.searchByText({ textQuery: n.query || n.name, fields: ['id', 'rating', 'userRatingCount', 'priceLevel'], maxResultCount: 1, region: 'us', locationBias: { center: { lat: n.lat, lng: n.lng }, radius: 800 } });
         const pl = places?.[0];
         state.gLive[`near-${n.id}`] = pl ? { rating: pl.rating ?? null, count: pl.userRatingCount ?? null, price: pl.priceLevel || null } : {};
       } catch (e) { console.warn('식당 후보 평점 실패', n.id, e); state.gLive[`near-${n.id}`] = {}; }
@@ -2065,7 +2095,7 @@ function parseShared(raw) {
 }
 async function gSearchHits(q) {
   const { Place } = await google.maps.importLibrary('places');
-  gCount('places');
+  gCount('places', 1, 'ts_pro');
   const { places } = await Place.searchByText({ textQuery: q, fields: ['displayName', 'formattedAddress', 'location'], maxResultCount: 5, region: 'us', locationBias: { center: { lat: 37.77, lng: -122.42 }, radius: 50000 } });
   return (places || []).map((pl) => { const [lat, lon] = llOf(pl.location); return { lat, lon, name: pl.displayName, display_name: `${pl.displayName}, ${pl.formattedAddress || ''}`.replace(/, $/, '') }; });
 }
@@ -2435,7 +2465,7 @@ function bindSettings() {
     const u = gUsage(); const v = (k) => { const x = parseInt(f[k].value, 10); return Number.isFinite(x) && x >= 0 ? x : null; };
     u.console = { places: v('cons_places'), routes: v('cons_routes') }; LS.set(KEY.gUsage, u); renderUsage();
   }));
-  $('#btnResetUsage').addEventListener('click', () => { if (!confirm('이 기기의 호출 횟수를 0으로 되돌릴까요? Cloud 콘솔 값은 그대로예요.')) return; LS.set(KEY.gUsage, { month: monthKey(), places: 0, routes: 0, console: null }); f.cons_places.value = ''; f.cons_routes.value = ''; renderUsage(); });
+  $('#btnResetUsage').addEventListener('click', () => { if (!confirm('이 기기의 호출 횟수를 0으로 되돌릴까요? Cloud 콘솔 값은 그대로예요.')) return; LS.set(KEY.gUsage, { month: monthKey(), places: 0, routes: 0, maps: 0, sku: {}, console: null }); f.cons_places.value = ''; f.cons_routes.value = ''; renderUsage(); });
   $('#btnClearFares').addEventListener('click', () => { if (!confirm('입력한 요금을 모두 지울까요?')) return; state.fares = {}; LS.del(KEY.fares); refreshDayNumbers(); toast('입력한 요금을 지웠어요'); });
   $('#btnExport').addEventListener('click', () => {
     const { apiKey, ...settings } = state.settings; // API 키는 파일에 넣지 않는다
