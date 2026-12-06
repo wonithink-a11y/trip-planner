@@ -10,7 +10,7 @@ const LS = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* 저장 불가 환경 */ } },
   del(k) { try { localStorage.removeItem(k); } catch { /* noop */ } },
 };
-const KEY = { wx: 'tp.weather.v1', checks: 'tp.checks.v1', transit: 'tp.transitRoutes.v1', settings: 'tp.settings.v1', fares: 'tp.fares.v1', osm: 'tp.osmRoutes.v1', gplaces: 'tp.gPlaces.v1', day: 'tp.day.v1', mapBig: 'tp.mapBig.v1', nearby: 'tp.nearby.v1', minRating: 'tp.minRating.v1', gUsage: 'tp.gUsage.v1', edits: 'tp.edits.v1', lodging: 'tp.lodging.v1', quotes: 'tp.lodgingQuotes.v1', fx: 'tp.fx.v1', customLodging: 'tp.customLodging.v1', resv: 'tp.resv.v1', dom: 'tp.domestic.v1', zones: 'tp.zones.v1' };
+const KEY = { wx: 'tp.weather.v1', checks: 'tp.checks.v1', transit: 'tp.transitRoutes.v1', settings: 'tp.settings.v1', fares: 'tp.fares.v1', osm: 'tp.osmRoutes.v1', gplaces: 'tp.gPlaces.v1', day: 'tp.day.v1', mapBig: 'tp.mapBig.v1', nearby: 'tp.nearby.v1', minRating: 'tp.minRating.v1', gUsage: 'tp.gUsage.v1', edits: 'tp.edits.v1', lodging: 'tp.lodging.v1', quotes: 'tp.lodgingQuotes.v1', fx: 'tp.fx.v1', customLodging: 'tp.customLodging.v1', resv: 'tp.resv.v1', dom: 'tp.domestic.v1', zones: 'tp.zones.v1', offline: 'tp.offline.v1' };
 const DEFAULT_SETTINGS = { people: 3, engine: 'auto', apiKey: '', currency: 'USD', fxManual: null, uber: { base: 3, mile: 2, min: 0.4, floor: 10 } };
 const GPLACE_COORD_TTL = 30 * 864e5; // Google 좌표는 30일까지만 보관 (Place ID는 무기한 허용)
 
@@ -142,7 +142,8 @@ function toast(msg, ms = 3200) {
 function placeOf(id) { return state.trip.places[id] || { name: id, query: id }; }
 function coordOf(id) {
   const p = state.trip.places[id];
-  return state.gPlaceCoords[id] || state.geo[id] || (p && p.lat != null ? { lat: p.lat, lng: p.lng } : null);
+  // freeCoords: 오프라인 준비 중엔 무료 지도 좌표로 계산해야 오프라인(무료 지도)에서 같은 저장 키를 찾는다
+  return (!state.freeCoords && state.gPlaceCoords[id]) || state.geo[id] || (p && p.lat != null ? { lat: p.lat, lng: p.lng } : null);
 }
 function fareKind(modeKey) { return modeKey === 'transit' ? 'perPerson' : (modeKey === 'uber' || modeKey === 'rental') ? 'total' : null; }
 
@@ -436,7 +437,8 @@ async function routeTransitous(day, seg) {
     // 여행일 시간표가 아직 없으면 같은 요일 현재 시간표로 다시 조회
     if (!its.length && !q.proxy) { q = transitQueryTime(day, seg, true); modeMiss = false; its = await search(); }
   } catch (e) {
-    if (hit) return { ...hit.r, stale: true }; // 오프라인이면 오래된 결과라도 보여준다
+    const old = hit || trFallback(key); // 오프라인이면 오래된 결과(다른 날짜·요일 기준이라도)를 보여준다
+    if (old) return { ...old.r, stale: true };
     throw e;
   }
   if (!its.length) return null;
@@ -454,6 +456,18 @@ async function routeTransitous(day, seg) {
   state.trLive[key] = { t: Date.now(), r }; LS.set(KEY.transit, state.trLive);
   return r;
 }
+/** 같은 출발·도착·수단으로 저장한 결과 중 같은 시각 것 → 가장 최근 것 */
+function trFallback(key) {
+  const at = key.indexOf('@'), head = key.slice(0, at + 1), rest = key.slice(at + 1);
+  const tail = (r) => r.slice(r.indexOf('T')); // "T09:00/FERRY"
+  let best = null;
+  for (const [k, v] of Object.entries(state.trLive)) {
+    if (!k.startsWith(head) || (k.split('/')[1] || '') !== (rest.split('/')[1] || '')) continue;
+    const score = (tail(k.slice(at + 1)) === tail(rest) ? 1e15 : 0) + v.t;
+    if (!best || score > best.score) best = { score, ...v };
+  }
+  return best;
+}
 async function safeTransitous(day, seg) {
   try { return (await routeTransitous(day, seg)) || { unknown: 'fail' }; } catch (e) { console.warn('Transitous 실패', e); return { unknown: 'fail' }; }
 }
@@ -467,26 +481,30 @@ function wxText(code) {
   if (code <= 77) return '눈'; if (code <= 82) return '소나기'; return '뇌우';
 }
 function todayYMD(tz) { return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()); }
-async function loadWeather(day) {
-  const el = $('#wx'); if (!el) return;
+const wxDaysAhead = (day) => (Date.parse(`${day.date}T00:00:00Z`) - Date.parse(`${todayYMD(state.trip.timezone)}T00:00:00Z`)) / 864e5;
+/** 하루 예보(마지막 장소 기준). 저장본이 3시간 안이면 그대로, 실패하면 오래된 저장본 */
+async function fetchWeather(day, force = false) {
+  const c = coordOf(day.stops[day.stops.length - 1].place) || coordOf(day.stops[0].place); if (!c) return null;
   const tz = state.trip.timezone;
-  const daysAhead = (Date.parse(`${day.date}T00:00:00Z`) - Date.parse(`${todayYMD(tz)}T00:00:00Z`)) / 864e5;
-  const climate = state.trip.climate ? `<span>${esc(state.trip.climate)}</span>` : '';
-  if (daysAhead < 0 || daysAhead > 15) { el.innerHTML = climate ? `${climate}<span class="wx-src">예보는 16일 전부터</span>` : ''; return; }
-  const c = coordOf(day.stops[day.stops.length - 1].place) || coordOf(day.stops[0].place); if (!c) return;
   const key = `${day.date}@${r5(c.lat)},${r5(c.lng)}`;
   const cache = LS.get(KEY.wx, {});
-  let w = cache[key] && Date.now() - cache[key].t < WX_TTL ? cache[key].w : null;
-  if (!w) {
-    try {
-      const url = `https://api.open-meteo.com/v1/forecast?latitude=${c.lat}&longitude=${c.lng}&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code&timezone=${encodeURIComponent(tz)}&start_date=${day.date}&end_date=${day.date}`;
-      const j = await (await fetch(url)).json();
-      if (j.error || !j.daily) throw new Error(j.reason || 'no data');
-      const d = j.daily;
-      w = { max: d.temperature_2m_max[0], min: d.temperature_2m_min[0], pop: d.precipitation_probability_max?.[0], code: d.weather_code?.[0] };
-      cache[key] = { t: Date.now(), w }; LS.set(KEY.wx, cache);
-    } catch (e) { console.warn('날씨 실패', e); w = cache[key]?.w || null; }
-  }
+  if (!force && cache[key] && Date.now() - cache[key].t < WX_TTL) return cache[key].w;
+  try {
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${c.lat}&longitude=${c.lng}&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code&timezone=${encodeURIComponent(tz)}&start_date=${day.date}&end_date=${day.date}`;
+    const j = await (await fetch(url)).json();
+    if (j.error || !j.daily) throw new Error(j.reason || 'no data');
+    const d = j.daily;
+    const w = { max: d.temperature_2m_max[0], min: d.temperature_2m_min[0], pop: d.precipitation_probability_max?.[0], code: d.weather_code?.[0] };
+    cache[key] = { t: Date.now(), w }; LS.set(KEY.wx, cache);
+    return w;
+  } catch (e) { console.warn('날씨 실패', e); return cache[key]?.w || null; }
+}
+async function loadWeather(day) {
+  const el = $('#wx'); if (!el) return;
+  const climate = state.trip.climate ? `<span>${esc(state.trip.climate)}</span>` : '';
+  const ahead = wxDaysAhead(day);
+  if (ahead < 0 || ahead > 15) { el.innerHTML = climate ? `${climate}<span class="wx-src">예보는 16일 전부터</span>` : ''; return; }
+  const w = await fetchWeather(day);
   if (!$('#wx') || state.trip.days[state.dayIdx] !== day) return;
   $('#wx').innerHTML = w
     ? `<b>${wxText(w.code)}</b><span>${Math.round(w.max)}° / ${Math.round(w.min)}°</span>${w.pop != null ? `<span>강수 ${w.pop}%</span>` : ''}<a class="wx-src" href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo 예보</a>`
@@ -2354,7 +2372,8 @@ function updateCheckCount() {
 /* ---------------- 지도 엔진 전환 ---------------- */
 async function startMap() {
   const el = $('#map');
-  const wantGoogle = state.settings.engine === 'auto' && state.settings.apiKey;
+  // 오프라인으로 열면 Google 스크립트를 받을 수 없으니 바로 무료 지도(미리 받은 타일·경로)로 연다
+  const wantGoogle = state.settings.engine === 'auto' && state.settings.apiKey && navigator.onLine !== false;
   if (wantGoogle) {
     try {
       await loadGoogle(state.settings.apiKey);
@@ -2382,13 +2401,16 @@ function onGoogleFailure(msg) {
   renderBadge(); renderDay();
 }
 function renderBadge() {
-  $('#engineBadge').textContent = state.engine === 'google' ? 'Google 지도' : state.engine === 'osm' ? (state.settings.apiKey && state.settings.engine === 'auto' ? '무료 지도(Google 연결 실패)' : '무료 지도') : '지도 없음';
+  const off = navigator.onLine === false;
+  const name = state.engine === 'google' ? 'Google 지도' : state.engine === 'osm' ? (state.settings.apiKey && state.settings.engine === 'auto' && !off ? '무료 지도(Google 연결 실패)' : '무료 지도') : '지도 없음';
+  $('#engineBadge').textContent = off ? `${name} · 오프라인` : name;
+  $('#engineBadge').classList.toggle('off', off);
 }
 
 /* ---------------- 환율(Frankfurter, 유럽중앙은행 기준, 키 없음)·빠른 전환 ---------------- */
 const FX_TTL = 12 * 36e5;
-async function loadFx() {
-  if (state.fx && Date.now() - state.fx.t < FX_TTL) return;
+async function loadFx(force = false) {
+  if (!force && state.fx && Date.now() - state.fx.t < FX_TTL) return;
   try {
     const j = await (await fetch('https://api.frankfurter.dev/v1/latest?base=USD&symbols=KRW')).json();
     const rate = j?.rates?.KRW; if (!rate) throw new Error('KRW 없음');
@@ -2424,6 +2446,87 @@ async function renderVersion() {
   if (!run && !now) { el.textContent = '앱 버전: 확인할 수 없어요(저장본을 아직 받지 못했어요)'; return; }
   el.textContent = run && now && run !== now ? `앱 버전: ${run} 실행 중 · 새 버전 ${now}을 받았어요. 앱을 완전히 닫았다 다시 열면 적용돼요` : `앱 버전: ${run || now}`;
 }
+/* ---------------- 오프라인 준비 ---------------- */
+// 출발 전에 한 번 눌러 두면 일정 데이터·무료 경로(OSRM·Transitous)·날씨·환율·지도 타일을 이 기기에 받아 둔다.
+// Google 경로는 약관상 저장하지 않으므로, 오프라인에서는 무료 지도와 무료 경로 저장본으로 보여준다.
+// 지도 타일은 OSM 타일 정책에 맞춰 줌 16 이하, 일정 장소 주변만, 최대 OFFLINE_TILE_MAX장(서비스 워커가 동시 2개씩 받음).
+const OFFLINE_TILE_MAX = 500;
+const OFFLINE_DATA = ['trip.json', 'data/places-geo.json', 'data/routes-osm.json', 'data/nearby.json', 'data/caution-zones.json'];
+const OFFLINE_RADIUS = { 13: 1500, 14: 1000, 15: 700, 16: 450 }; // 장소 주변 반경(m)
+function offlineTileUrls() {
+  const ids = [...new Set(state.trip.days.flatMap((d) => d.stops.map((s) => s.place)))];
+  const pts = ids.map(coordOf).filter(Boolean);
+  if (!pts.length) return [];
+  const tx = (lng, z) => Math.floor(((lng + 180) / 360) * 2 ** z);
+  const ty = (lat, z) => { const r = (lat * Math.PI) / 180; return Math.floor(((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * 2 ** z); };
+  const out = new Set();
+  const box = (z, s, w, n, e) => { for (let x = tx(w, z); x <= tx(e, z); x++) for (let y = ty(n, z); y <= ty(s, z); y++) out.add(`${z}/${x}/${y}`); };
+  const lats = pts.map((p) => p.lat), lngs = pts.map((p) => p.lng);
+  for (let z = 9; z <= 12; z++) box(z, Math.min(...lats), Math.min(...lngs), Math.max(...lats), Math.max(...lngs)); // 전체 개요
+  for (const z of [13, 14, 15, 16]) for (const p of pts) { // 장소 주변
+    const dLat = OFFLINE_RADIUS[z] / 111320, dLng = OFFLINE_RADIUS[z] / (111320 * Math.cos((p.lat * Math.PI) / 180));
+    box(z, p.lat - dLat, p.lng - dLng, p.lat + dLat, p.lng + dLng);
+  }
+  return [...out].slice(0, OFFLINE_TILE_MAX).map((t) => `https://tile.openstreetmap.org/${t}.png`);
+}
+/** 서비스 워커에 타일 받기를 맡긴다(페이지 fetch로 받으면 일반 타일 캐시에도 중복 저장되므로) */
+function swPrefetchTiles(urls, onProgress) {
+  return new Promise((resolve, reject) => {
+    const sw = navigator.serviceWorker?.controller; if (!sw) { reject(new Error('no-sw')); return; }
+    const ch = new MessageChannel();
+    ch.port1.onmessage = (e) => { if (e.data?.done) resolve(e.data); else onProgress?.(e.data); };
+    sw.postMessage({ type: 'prefetch-tiles', urls }, [ch.port2]);
+  });
+}
+async function prepareOffline() {
+  if (navigator.onLine === false) { toast('인터넷에 연결된 상태에서 눌러 주세요'); return; }
+  const urls = (() => { state.freeCoords = true; try { return offlineTileUrls(); } finally { state.freeCoords = false; } })();
+  const hasSW = !!navigator.serviceWorker?.controller;
+  if (!confirm(`일정 경로와 지도 타일 약 ${urls.length}장(약 ${Math.max(1, Math.round(urls.length * 0.02))}MB)을 이 기기에 받아요. Wi-Fi에서 진행하세요.${hasSW ? '' : '\n(지금은 지도 타일을 받을 수 없어요. 앱을 한 번 닫았다 다시 연 뒤 누르면 함께 받아요)'}`)) return;
+  const btn = $('#btnOffline'), out = $('#offlineProgress');
+  const say = (t) => { out.textContent = t; };
+  const res = { t: Date.now(), routes: 0, routeFail: 0, wx: 0, tiles: 0, tileFail: 0, tileTotal: urls.length };
+  btn.disabled = true; state.freeCoords = true;
+  try {
+    say('일정 데이터 받는 중…');
+    await Promise.all(OFFLINE_DATA.map((f) => fetch(f, { cache: 'no-cache' }).catch(() => null))); // 서비스 워커가 저장
+
+    const days = state.trip.days, total = days.reduce((n, d) => n + Math.max(0, d.stops.length - 1), 0);
+    for (const day of days) {
+      const segs = buildSegs(day);
+      await routeDayOSM(day, segs, (seg, r) => {
+        applyRoute(seg, r);
+        if (seg.status === 'ok') res.routes++; else res.routeFail++;
+        say(`경로 받는 중 ${res.routes + res.routeFail}/${total}`);
+      });
+    }
+
+    say('날씨·환율 받는 중…');
+    for (const day of days) { const a = wxDaysAhead(day); if (a >= 0 && a <= 15 && (await fetchWeather(day, true))) res.wx++; }
+    await loadFx(true);
+
+    if (hasSW && urls.length) {
+      const r = await swPrefetchTiles(urls, (p) => say(`지도 타일 받는 중 ${p.ok + p.fail}/${p.total}`));
+      res.tiles = r.ok; res.tileFail = r.fail;
+    }
+  } catch (e) { console.warn('오프라인 준비 실패', e); toast('일부를 받지 못했어요. 다시 눌러 주세요'); }
+  finally { state.freeCoords = false; btn.disabled = false; }
+  LS.set(KEY.offline, res); say(''); renderOfflineInfo();
+  toast(res.routeFail || res.tileFail ? '오프라인 준비를 마쳤어요(못 받은 항목은 설정에서 확인)' : '오프라인 준비를 마쳤어요');
+}
+function renderOfflineInfo() {
+  const el = $('#offlineInfo'); if (!el) return;
+  const o = LS.get(KEY.offline, null);
+  if (!o) { el.textContent = '아직 준비하지 않았어요.'; return; }
+  const when = new Date(o.t).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const ago = Math.floor((Date.now() - o.t) / 864e5);
+  el.textContent = `마지막 준비 ${when}${ago >= 1 ? `(${ago}일 전)` : ''} · 경로 ${o.routes}구간${o.routeFail ? `(못 받음 ${o.routeFail})` : ''} · 지도 타일 ${o.tiles}장${o.tileFail ? `(못 받음 ${o.tileFail})` : ''}${o.wx ? ` · 날씨 ${o.wx}일` : ''}`;
+}
+function bindNetwork() {
+  window.addEventListener('offline', () => { renderBadge(); toast('인터넷 연결이 끊겼어요. 미리 받아 둔 일정·경로·지도로 보여드려요', 4500); });
+  window.addEventListener('online', () => { renderBadge(); toast('인터넷에 다시 연결됐어요'); });
+}
+
 function openSettings() {
   const f = $('#settingsForm'); const s = state.settings;
   $('#peopleOut').textContent = s.people;
@@ -2435,12 +2538,13 @@ function openSettings() {
   $('#btnSettings')?.classList.remove('alert'); renderUsage();
   { const c = gUsage().console || {}; f.cons_places.value = c.places ?? ''; f.cons_routes.value = c.routes ?? ''; }
   f.ub_base.value = s.uber.base; f.ub_mile.value = s.uber.mile; f.ub_min.value = s.uber.min; f.ub_floor.value = s.uber.floor;
-  renderVersion();
+  renderVersion(); renderOfflineInfo();
   $('#settings').showModal();
 }
 function bindSettings() {
   const f = $('#settingsForm');
   $('#btnSettings').addEventListener('click', openSettings);
+  $('#btnOffline').addEventListener('click', prepareOffline);
   f.querySelectorAll('[data-step]').forEach((b) => b.addEventListener('click', () => {
     state.settings.people = Math.max(1, Math.min(20, state.settings.people + +b.dataset.step));
     $('#peopleOut').textContent = state.settings.people; saveSettings(); renderQuick(); rerender();
@@ -2631,7 +2735,7 @@ async function main() {
   if (LS.get(KEY.mapBig, false)) $('#app').classList.add('map-big');
   const todayIdx = state.trip.days.findIndex((d) => d.date === todayYMD(state.trip.timezone)); // 여행 중이면 오늘 탭부터
   state.dayIdx = dayFromHash() ?? (todayIdx >= 0 ? todayIdx : Math.max(-1, Math.min(LS.get(KEY.day, 0), state.trip.days.length - 1)));
-  renderTabs(); renderLegend(); bindUI(); bindMapSearch(); bindSettings(); bindHotelDialog(); renderQuick(); loadFx();
+  renderTabs(); renderLegend(); bindUI(); bindMapSearch(); bindSettings(); bindHotelDialog(); bindNetwork(); renderQuick(); loadFx();
   await startMap();
   selectDay(state.dayIdx);
   handleShare();
