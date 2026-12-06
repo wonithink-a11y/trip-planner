@@ -10,7 +10,7 @@ const LS = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* 저장 불가 환경 */ } },
   del(k) { try { localStorage.removeItem(k); } catch { /* noop */ } },
 };
-const KEY = { wx: 'tp.weather.v1', checks: 'tp.checks.v1', transit: 'tp.transitRoutes.v1', settings: 'tp.settings.v1', fares: 'tp.fares.v1', osm: 'tp.osmRoutes.v1', gplaces: 'tp.gPlaces.v1', day: 'tp.day.v1', mapBig: 'tp.mapBig.v1', nearby: 'tp.nearby.v1', minRating: 'tp.minRating.v1', gUsage: 'tp.gUsage.v1', edits: 'tp.edits.v1', lodging: 'tp.lodging.v1', quotes: 'tp.lodgingQuotes.v1', fx: 'tp.fx.v1', customLodging: 'tp.customLodging.v1', resv: 'tp.resv.v1' };
+const KEY = { wx: 'tp.weather.v1', checks: 'tp.checks.v1', transit: 'tp.transitRoutes.v1', settings: 'tp.settings.v1', fares: 'tp.fares.v1', osm: 'tp.osmRoutes.v1', gplaces: 'tp.gPlaces.v1', day: 'tp.day.v1', mapBig: 'tp.mapBig.v1', nearby: 'tp.nearby.v1', minRating: 'tp.minRating.v1', gUsage: 'tp.gUsage.v1', edits: 'tp.edits.v1', lodging: 'tp.lodging.v1', quotes: 'tp.lodgingQuotes.v1', fx: 'tp.fx.v1', customLodging: 'tp.customLodging.v1', resv: 'tp.resv.v1', dom: 'tp.domestic.v1' };
 const DEFAULT_SETTINGS = { people: 3, engine: 'auto', apiKey: '', currency: 'USD', fxManual: null, uber: { base: 3, mile: 2, min: 0.4, floor: 10 } };
 const GPLACE_COORD_TTL = 30 * 864e5; // Google 좌표는 30일까지만 보관 (Place ID는 무기한 허용)
 
@@ -998,7 +998,40 @@ function flightHTML(f) {
     </div>
     ${f.note ? `<p class="hint">${esc(f.note)}</p>` : ''}
     ${AIRPORT[f.from]?.lat != null && AIRPORT[f.to]?.lat != null ? `<div class="row"><button type="button" class="btn-ghost sm" data-flight-map="${state.trip.flights.indexOf(f)}">항로를 지도에서 보기</button></div>` : ''}
+    ${domHTML(f)}
   </section>`;
+}
+/* ---------------- 국내 이동(집 ↔ 인천공항): 이 기기에만 저장. 주소는 받지 않고 소요 분만 적는다 ---------------- */
+const DOM_MODES = [['rail', '공항철도'], ['bus', '공항버스'], ['car', '자가용·택시'], ['etc', '기타']];
+const DOM_BUFFER_MIN = 180; // 국제선 출발 3시간 전 공항 도착(일반 권장. 항공사 안내로 확인)
+const domOf = (i) => LS.get(KEY.dom, {})[i] || {};
+function domNote(f, i) {
+  const d = domOf(i), min = +d.min; if (!(min > 0)) return '<span class="muted">이동 시간을 적으면 집에서 나갈 시각을 계산해요</span>';
+  const out = f.from === 'ICN';
+  const base = new Date(out ? new Date(f.depart) - DOM_BUFFER_MIN * 60000 : +new Date(f.arrive) + 60 * 60000);
+  const at = new Date(out ? base - min * 60000 : +base + min * 60000);
+  return out
+    ? `공항 도착 목표 <b class="num">${fmtAt(base, 'Asia/Seoul')}</b> → 집 출발 <b class="num">${fmtAt(at, 'Asia/Seoul')}</b>`
+    : `입국·수하물 약 1시간 가정 → 집 도착 예상 <b class="num">${fmtAt(at, 'Asia/Seoul')}</b>`;
+}
+function domHTML(f) {
+  if (f.from !== 'ICN' && f.to !== 'ICN') return '';
+  const i = state.trip.flights.indexOf(f), d = domOf(i), out = f.from === 'ICN';
+  const ICN = AIRPORT.ICN, ext = (h, t) => `<a class="quiet-link" href="${h}" target="_blank" rel="noopener">${t}${icon('ext', 12)}</a>`;
+  return `<div class="dom" data-dom="${i}">
+    <b>${out ? '집 → 인천공항' : '인천공항 → 집'}</b>
+    <div class="dom-row"><label>이동수단<select data-dom-f="mode">${DOM_MODES.map(([k, l]) => `<option value="${k}"${d.mode === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+    <label>걸리는 시간(분)<input type="number" inputmode="numeric" min="0" max="600" step="5" data-dom-f="min" value="${esc(d.min || '')}" placeholder="예: 90"></label></div>
+    <label>메모<input type="text" maxlength="200" data-dom-f="memo" value="${esc(d.memo || '')}" placeholder="예: 6:20 공항버스, 주차 예약"></label>
+    <p class="dom-calc" aria-live="polite">${domNote(f, i)}</p>
+    <div class="links">${ext(`https://map.kakao.com/link/${out ? 'to' : 'from'}/${encodeURIComponent('인천국제공항')},${ICN.lat},${ICN.lng}`, '카카오맵 길찾기')}${ext(`https://map.naver.com/p/search/${encodeURIComponent('인천국제공항')}`, '네이버 지도')}${ext(`https://www.google.com/maps/dir/?api=1&${out ? 'destination' : 'origin'}=${ICN.lat},${ICN.lng}`, 'Google 지도')}</div>
+    <p class="hint">요금·시간표·터미널은 확인되지 않은 값이라 넣지 않았어요. 예약 내역과 운행사 안내로 확인하세요. 이 기기에만 저장돼요.</p></div>`;
+}
+function saveDom(el) {
+  const box = el.closest('[data-dom]'), i = box.dataset.dom, all = LS.get(KEY.dom, {}), d = { ...(all[i] || {}) };
+  d[el.dataset.domF] = el.value.trim().slice(0, 200);
+  if (!d.mode && !d.min && !d.memo) delete all[i]; else all[i] = d;
+  LS.set(KEY.dom, all); box.querySelector('.dom-calc').innerHTML = domNote(state.trip.flights[i], i);
 }
 const flightsOfDay = (day) => (state.trip.flights || []).filter((f) => f.day === day.day);
 
@@ -2447,6 +2480,7 @@ function bindUI() {
     const hs = e.target.closest('[data-hotel-search]'); if (hs) { e.preventDefault(); searchHotels(hs.dataset.hotelSearch, hs.querySelector('input').value); }
   });
   $('#day').addEventListener('change', (e) => {
+    const dm = e.target.closest('[data-dom-f]'); if (dm) { saveDom(dm); return; }
     const rv = e.target.closest('[data-resv]'); if (rv) { saveResv(rv); return; }
     const edit = e.target.closest('[data-edit]'); if (edit) { onEditChange(edit); return; }
     const lp = e.target.closest('[data-lodging]'); if (lp) { setLodging(lp.dataset.lodging, lp.value); return; }
