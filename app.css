@@ -399,3 +399,6 @@ input:not([type="checkbox"]):not([type="radio"]), select { border-color: var(--l
 .food { margin-top: 4px; display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 13px; color: var(--text-2); }
 .food .dishes, .food > .muted:last-child { flex-basis: 100%; }
 .food .dishes { color: var(--text-1, inherit); }
+.near-acts { display: flex; align-items: center; gap: 8px; flex: none; }
+.near-filter { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px; }
+.near-filter select { font: inherit; padding: 2px 6px; }

@@ -1,5 +1,5 @@
 {
- "_note": "주변 마트·쇼핑. OpenStreetMap(Nominatim) 검색 결과(© OpenStreetMap contributors, ODbL). 운영시간·재고는 미확인. 카테고리: mart 마트, wholesale 회원제 창고형, clothes 의류, outlet 아울렛",
+ "_note": "주변 마트·쇼핑. OpenStreetMap(Nominatim) 검색 결과(© OpenStreetMap contributors, ODbL). 운영시간·재고는 미확인. 카테고리: mart 마트, wholesale 회원제 창고형, clothes 의류, outlet 아울렛, food 식당 후보. 평점·가격은 미확인(Google 모드에서만 실시간 조회)",
  "items": [
   {
    "id": "n1",
@@ -192,6 +192,87 @@
    "lat": 37.415723,
    "lng": -121.897678,
    "query": "Great Mall, 572, Great Mall Drive, Milpitas, CA"
+  },
+  {
+   "id": "n25",
+   "name": "Sotto Mare (노스비치, 치오피노)",
+   "cat": "food",
+   "lat": 37.79972,
+   "lng": -122.40832,
+   "query": "Sotto Mare, 552 Green St, San Francisco, CA",
+   "note": "이탈리안 해산물. 치오피노로 알려진 곳(미확인). 예약 여부 확인"
+  },
+  {
+   "id": "n26",
+   "name": "In-N-Out Burger (피셔맨스 워프)",
+   "cat": "food",
+   "lat": 37.80777,
+   "lng": -122.41847,
+   "query": "In-N-Out Burger, 333 Jefferson St, San Francisco, CA",
+   "note": "캘리포니아 대표 버거 체인. 점심 피크에 줄이 길 수 있음"
+  },
+  {
+   "id": "n27",
+   "name": "Super Duper Burgers (유니언 스퀘어)",
+   "cat": "food",
+   "lat": 37.7881,
+   "lng": -122.40697,
+   "query": "Super Duper Burgers, 225 Stockton St, San Francisco, CA",
+   "note": "SF 로컬 버거 체인(미확인). 유니언 스퀘어 바로 옆"
+  },
+  {
+   "id": "n28",
+   "name": "Gott's Roadside (페리빌딩)",
+   "cat": "food",
+   "lat": 37.79607,
+   "lng": -122.39418,
+   "query": "Gott's Roadside, 1 Ferry Building, San Francisco, CA",
+   "note": "페리빌딩 안 버거. 바닷가 테라스 좌석(미확인)"
+  },
+  {
+   "id": "n29",
+   "name": "Fog Harbor Fish House (피어 39)",
+   "cat": "food",
+   "lat": 37.80901,
+   "lng": -122.4103,
+   "query": "Fog Harbor Fish House, Pier 39, San Francisco, CA",
+   "note": "바다 전망 해산물(미확인)"
+  },
+  {
+   "id": "n30",
+   "name": "Swan Oyster Depot (폴크 거리)",
+   "cat": "food",
+   "lat": 37.79097,
+   "lng": -122.42092,
+   "query": "Swan Oyster Depot, 1517 Polk St, San Francisco, CA",
+   "note": "굴·해산물 카운터. 점심만 열고 줄이 길다고 알려짐(미확인)"
+  },
+  {
+   "id": "n31",
+   "name": "Golden Boy Pizza (노스비치)",
+   "cat": "food",
+   "lat": 37.79973,
+   "lng": -122.40808,
+   "query": "Golden Boy Pizza, 542 Green St, San Francisco, CA",
+   "note": "1964년 개업한 조각 피자집(미확인)"
+  },
+  {
+   "id": "n32",
+   "name": "Delarosa (예르바 부에나 레인)",
+   "cat": "food",
+   "lat": 37.78566,
+   "lng": -122.40444,
+   "query": "Delarosa, 37 Yerba Buena Ln, San Francisco, CA",
+   "note": "피자·파스타. Foursquare 8.4로 소개됨(미확인)"
+  },
+  {
+   "id": "n33",
+   "name": "Burma Love (민트 플라자)",
+   "cat": "food",
+   "lat": 37.7829,
+   "lng": -122.40784,
+   "query": "Burma Love, 8 Mint Plaza, San Francisco, CA",
+   "note": "미얀마 요리. OpenTable 4.8로 소개됨(미확인)"
   }
  ]
 }

@@ -10,11 +10,12 @@ const LS = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* 저장 불가 환경 */ } },
   del(k) { try { localStorage.removeItem(k); } catch { /* noop */ } },
 };
-const KEY = { wx: 'tp.weather.v1', checks: 'tp.checks.v1', transit: 'tp.transitRoutes.v1', settings: 'tp.settings.v1', fares: 'tp.fares.v1', osm: 'tp.osmRoutes.v1', gplaces: 'tp.gPlaces.v1', day: 'tp.day.v1', mapBig: 'tp.mapBig.v1', nearby: 'tp.nearby.v1', edits: 'tp.edits.v1', lodging: 'tp.lodging.v1', quotes: 'tp.lodgingQuotes.v1', fx: 'tp.fx.v1', customLodging: 'tp.customLodging.v1' };
+const KEY = { wx: 'tp.weather.v1', checks: 'tp.checks.v1', transit: 'tp.transitRoutes.v1', settings: 'tp.settings.v1', fares: 'tp.fares.v1', osm: 'tp.osmRoutes.v1', gplaces: 'tp.gPlaces.v1', day: 'tp.day.v1', mapBig: 'tp.mapBig.v1', nearby: 'tp.nearby.v1', minRating: 'tp.minRating.v1', edits: 'tp.edits.v1', lodging: 'tp.lodging.v1', quotes: 'tp.lodgingQuotes.v1', fx: 'tp.fx.v1', customLodging: 'tp.customLodging.v1' };
 const DEFAULT_SETTINGS = { people: 3, engine: 'auto', apiKey: '', currency: 'USD', fxManual: null, uber: { base: 3, mile: 2, min: 0.4, floor: 10 } };
 const GPLACE_COORD_TTL = 30 * 864e5; // Google 좌표는 30일까지만 보관 (Place ID는 무기한 허용)
 
 const state = {
+  minRating: LS.get(KEY.minRating, 0),
   gLive: {},
   showNearby: LS.get(KEY.nearby, true), nearby: [],
   trip: null, geo: {}, osmPre: {}, osmLive: LS.get(KEY.osm, {}), trLive: LS.get(KEY.transit, {}),
@@ -706,6 +707,7 @@ function renderDay() {
   drawDayOnMap(day, labels);
   resolveRoutes(day);
   gLoadFood(day);
+  gLoadNearFood(day);
   loadWeather(day);
   const tab = $(`#tab${state.dayIdx}`); tab?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: SMOOTH() });
 }
@@ -908,13 +910,13 @@ function drawDayOnMap(day, labels) {
   state.dayPoints = pts;
   v.fit(pts);
   if (state.showNearby !== false) nearbyOf(day).forEach((n) => v.addMarker({ id: `near-${n.id}`, lat: n.lat, lng: n.lng, label: NEAR_ICON[n.cat] || '·', small: true, near: true, title: n.name,
-    popup: `<b>${esc(n.name)}</b><br>${NEAR_LABEL[n.cat] || ''} · ${nearDist(n)}<br><a href="${mapsSearchURL(n)}" target="_blank" rel="noopener">Google 지도</a>` }));
+    popup: `<b>${esc(n.name)}</b><br>${NEAR_LABEL[n.cat] || ''} · ${nearDist(n)}${nearRating(n)}${n.note ? `<br><span class="pop-see">${esc(n.note)}</span>` : ''}<br><a href="${mapsSearchURL(n)}" target="_blank" rel="noopener">Google 지도</a> · <a href="#" data-near-add="${esc(n.id)}">일정에 넣기</a>` }));
 }
 
 /* ---------------- 주변 마트·쇼핑 ---------------- */
-const NEAR_LABEL = { mart: '마트', wholesale: '회원제 창고형', clothes: '의류', outlet: '아울렛' };
-const NEAR_ICON = { mart: '마', wholesale: '창', clothes: '옷', outlet: '아' };
-const NEAR_RADIUS = { mart: 1500, clothes: 1500, wholesale: 12000, outlet: 12000 }; // 직선 거리(m)
+const NEAR_LABEL = { mart: '마트', wholesale: '회원제 창고형', clothes: '의류', outlet: '아울렛', food: '식당 후보' };
+const NEAR_ICON = { mart: '마', wholesale: '창', clothes: '옷', outlet: '아', food: '식' };
+const NEAR_RADIUS = { mart: 1500, clothes: 1500, food: 1500, wholesale: 12000, outlet: 12000 }; // 직선 거리(m)
 /** 이 날 일정 장소 가까이에 있는 주변 마트·쇼핑. 가장 가까운 일정 장소까지의 직선 거리 순 */
 function nearbyOf(day) {
   const pts = [...new Set(day.stops.map((s) => s.place))].map((id) => ({ id, c: coordOf(id) })).filter((x) => x.c);
@@ -922,11 +924,50 @@ function nearbyOf(day) {
     let best = null;
     for (const p of pts) { const m = distM(p.c, n); if (!best || m < best.m) best = { m, id: p.id }; }
     return best && best.m <= (NEAR_RADIUS[n.cat] || 1500) ? { ...n, m: best.m, from: best.id } : null;
-  }).filter(Boolean).sort((a, b) => a.m - b.m).slice(0, 8);
+  }).filter(Boolean).filter((n) => !(n.cat === 'food' && state.gLive[`near-${n.id}`]?.rating != null && state.gLive[`near-${n.id}`].rating < state.minRating)).sort((a, b) => a.m - b.m).slice(0, 12);
+}
+function nearRating(n) {
+  const l = state.gLive[`near-${n.id}`];
+  if (n.cat !== 'food') return '';
+  if (l?.rating != null) return ` · ★ ${l.rating.toFixed(1)}${l.count ? ` (${l.count.toLocaleString()})` : ''}${l.price ? ` · ${PRICE_TXT[l.price] || ''}` : ''}`;
+  return ' · 평점 미확인';
 }
 function nearDist(n) {
   const km = n.m * 1.3 / 1000; // 직선 × 1.3 ≈ 도로 거리 추정
   return km < 1 ? `${Math.round(km * 1000 / 10) * 10}m` : `${km.toFixed(1)}km`;
+}
+function addNearToDay(id) {
+  const day = state.trip.days[state.dayIdx];
+  const n = (state.nearby || []).find((x) => x.id === id); if (!n) return;
+  const lat = r5(n.lat), lng = r5(n.lng);
+  let pid = Object.keys(state.edits.places).find((x) => { const p = state.edits.places[x]; return p.lat === lat && p.lng === lng; });
+  if (!pid) {
+    pid = `u${Date.now().toString(36)}`;
+    const p = { name: n.name, query: n.query || n.name, lat, lng, custom: true, area: NEAR_LABEL[n.cat] || '주변', stay: n.cat === 'food' ? 60 : 45 };
+    if (n.cat === 'food') p.food = { meal: null, cuisine: '', dishes: [], rating: null, priceLevel: null, note: n.note || '' };
+    state.edits.places[pid] = p; state.trip.places[pid] = p; saveEdits();
+  }
+  // 가장 가까운 일정 장소 다음에 넣는다(마지막 장소가 가까우면 그 앞에 넣어 숙소 복귀를 마지막으로 유지)
+  const idx = day.stops.map((s) => s.place).lastIndexOf(n.from);
+  const pos = idx < 0 ? day.stops.length - 1 : idx >= day.stops.length - 1 ? day.stops.length - 1 : idx + 1;
+  insertStop(day, pid, pos, null);
+}
+/** Google 모드: 식당 후보의 평점·가격대를 불러온다(메모리 보관만, 저장 안 함). */
+async function gLoadNearFood(day) {
+  if (state.engine !== 'google') return;
+  const list = nearbyOf(day).filter((n) => n.cat === 'food' && !(`near-${n.id}` in state.gLive));
+  if (!list.length) return;
+  try {
+    const { Place } = await google.maps.importLibrary('places');
+    for (const n of list) {
+      try {
+        const { places } = await Place.searchByText({ textQuery: n.query || n.name, fields: ['id', 'rating', 'userRatingCount', 'priceLevel'], maxResultCount: 1, region: 'us', locationBias: { center: { lat: n.lat, lng: n.lng }, radius: 800 } });
+        const pl = places?.[0];
+        state.gLive[`near-${n.id}`] = pl ? { rating: pl.rating ?? null, count: pl.userRatingCount ?? null, price: pl.priceLevel || null } : {};
+      } catch (e) { console.warn('식당 후보 평점 실패', n.id, e); state.gLive[`near-${n.id}`] = {}; }
+    }
+  } catch (e) { console.warn('식당 후보 평점 실패', e); }
+  if (state.trip.days[state.dayIdx] === day) { const keep = $('#day').scrollTop; renderDay(); $('#day').scrollTop = keep; }
 }
 function nearbyHTML(day) {
   const list = nearbyOf(day); if (!list.length) return '';
@@ -935,8 +976,9 @@ function nearbyHTML(day) {
     <div class="nearby-head"><h3>근처 마트·쇼핑</h3>
       <button class="btn-ghost sm" type="button" data-act="nearby" aria-pressed="${on}">${on ? '지도에서 숨기기' : '지도에 표시'}</button></div>
     <ul>${list.map((n) => `<li><span class="near-ic" aria-hidden="true">${NEAR_ICON[n.cat] || '·'}</span>
-      <div><b>${esc(n.name)}</b><span class="muted"> ${NEAR_LABEL[n.cat] || ''} · ${esc(placeOf(n.from).name)}에서 약 ${nearDist(n)}</span></div>
-      <a class="quiet-link" href="${mapsSearchURL(n)}" target="_blank" rel="noopener">지도${icon('ext', 12)}</a></li>`).join('')}</ul>
+      <div><b>${esc(n.name)}</b><span class="muted"> ${NEAR_LABEL[n.cat] || ''} · ${esc(placeOf(n.from).name)}에서 약 ${nearDist(n)}${nearRating(n)}</span>${n.note ? `<div class="muted">${esc(n.note)}</div>` : ''}</div>
+      <span class="near-acts"><button class="btn-ghost sm" type="button" data-near-add="${esc(n.id)}">일정에 넣기</button><a class="quiet-link" href="${mapsSearchURL(n)}" target="_blank" rel="noopener">지도${icon('ext', 12)}</a></span></li>`).join('')}</ul>
+    ${state.engine === 'google' ? `<label class="near-filter">식당 Google 평점 <select data-near-min aria-label="식당 최소 평점">${[0, 4, 4.3, 4.5].map((v) => `<option value="${v}"${v === state.minRating ? ' selected' : ''}>${v ? `${v} 이상` : '전체'}</option>`).join('')}</select></label>` : '<p class="muted">Google 모드(설정에 API 키)를 켜면 식당 평점·가격대를 불러와 최소 평점으로 걸러 볼 수 있어요.</p>'}
     <p class="muted">거리는 직선×1.3 추정이고 운영시간은 미확인이에요. 위치는 OpenStreetMap 기준이에요.</p></section>`;
 }
 
@@ -1869,6 +1911,15 @@ async function main() {
   await startMap();
   selectDay(state.dayIdx);
 }
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-near-add]');
+  if (b) { e.preventDefault(); addNearToDay(b.dataset.nearAdd); state.view?.map?.closePopup?.(); }
+});
+document.addEventListener('change', (e) => {
+  const sel = e.target.closest('[data-near-min]'); if (!sel) return;
+  state.minRating = +sel.value; LS.set(KEY.minRating, state.minRating);
+  const keep = $('#day').scrollTop; renderDay(); $('#day').scrollTop = keep;
+});
 main();
 
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
