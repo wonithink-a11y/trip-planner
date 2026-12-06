@@ -483,3 +483,5 @@ input:not([type="checkbox"]):not([type="radio"]), select { border-color: var(--l
 .u-bar { height: 4px; border-radius: 2px; background: var(--line-2); margin-top: 3px; overflow: hidden; }
 .u-bar i { display: block; height: 100%; background: var(--text-3); }
 .u-row.hot .u-bar i { background: var(--caution, #b45309); }
+
+.u-total { font-weight: 400; font-size: 12px; color: var(--text-2); margin-left: 6px; }
