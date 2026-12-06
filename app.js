@@ -727,6 +727,7 @@ function renderDay() {
         ${stay ? `<span class="stay">${BED}${esc(stay.name)}</span>` : '<span class="stay">숙박 없음</span>'}
         ${lodgingPickHTML(day)}
         <span class="wx" id="wx"></span>
+        <button class="btn-ghost sm" type="button" data-act="share-day">일정 공유</button>
         ${mapsDayURL(day) ? `<a class="quiet-link day-dir" href="${mapsDayURL(day)}" target="_blank" rel="noopener" title="자동차 기준, 경유지 최대 9곳. 대중교통 구간은 반영되지 않아요">${icon('nav', 13)}Google 지도로 하루 열기</a>` : ''}
       </div>
     </div>
@@ -1552,8 +1553,72 @@ function orderSugHTML(day) {
     <div class="row"><button type="button" class="btn" data-act="apply-order">이 순서로 바꾸기</button><button type="button" class="btn-ghost" data-act="close-order">닫기</button></div>
     <p class="hint">시각을 정한 장소와 출발·숙소 귀가는 그대로 두고, 이동시간이 아닌 직선거리로 비교한 제안이에요. 영업시간·예약 시간은 직접 확인해 주세요.</p></div>`;
 }
+/* ---------------- 하루 일정 공유(링크에 일정을 담는다. 서버·저장 없음) ---------------- */
+const b64u = (str) => { const b = new TextEncoder().encode(str); let bin = ''; b.forEach((c) => { bin += String.fromCharCode(c); }); return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+const unb64u = (t) => { const bin = atob(t.replace(/-/g, '+').replace(/_/g, '/')); return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0))); };
+function sharePayload(day) {
+  const c = {};
+  day.stops.forEach((s) => { const p = state.trip.places[s.place]; if (p?.custom) c[s.place] = { name: p.name, query: p.query, lat: p.lat, lng: p.lng }; });
+  return { v: 1, day: day.day, c, stops: day.stops.map((s) => { const o = { p: s.place }; if (s.time) o.t = s.time; if (s.mode) o.m = s.mode; if (s.stay != null) o.s = s.stay; if (s.transitModes) o.tm = s.transitModes; return o; }) };
+}
+function shareURL(day) { return `${location.origin}${location.pathname}?plan=${b64u(JSON.stringify(sharePayload(day)))}#d${day.day}`; }
+async function shareDay(day) {
+  const url = shareURL(day), title = `${day.day}일차 ${day.title || ''}`.trim();
+  try { if (navigator.share) { await navigator.share({ title, text: title, url }); return; } } catch (e) { if (e.name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText(url); toast('링크를 복사했어요. 메신저에 붙여넣어 보내세요'); } catch { prompt('이 링크를 복사해 보내세요', url); }
+}
+/** 받은 링크의 내용을 검사해 쓸 수 있는 것만 남긴다(외부 입력이므로 형식·범위를 확인) */
+function parsePlan(t) {
+  try {
+    const o = JSON.parse(unb64u(t));
+    if (o?.v !== 1 || !Number.isInteger(o.day) || !Array.isArray(o.stops) || !o.stops.length || o.stops.length > 30) return null;
+    const custom = {};
+    for (const [id, p] of Object.entries(o.c || {})) {
+      if (!/^u[a-z0-9]{1,16}$/.test(id) || typeof p.name !== 'string' || typeof p.query !== 'string' || !(Math.abs(p.lat) <= 90) || !(Math.abs(p.lng) <= 180)) continue;
+      custom[id] = { name: p.name.slice(0, 100), query: p.query.slice(0, 200), lat: r5(+p.lat), lng: r5(+p.lng), custom: true, area: '직접 추가한 장소' };
+    }
+    const stops = [];
+    for (const x of o.stops) {
+      if (typeof x?.p !== 'string' || !(Object.hasOwn(state.trip.places, x.p) || Object.hasOwn(custom, x.p))) continue;
+      const s = { place: x.p, time: /^\d\d:\d\d$/.test(x.t) ? x.t : null, mode: typeof x.m === 'string' && Object.hasOwn(state.trip.modes, x.m) ? x.m : null };
+      if (Number.isFinite(x.s) && x.s >= 0 && x.s <= 600) s.stay = x.s;
+      if (Array.isArray(x.tm)) s.transitModes = x.tm.filter((v) => typeof v === 'string').slice(0, 6);
+      stops.push(s);
+    }
+    return stops.length ? { day: o.day, stops, custom } : null;
+  } catch { return null; }
+}
+function applyPlan(pl) {
+  const idx = state.trip.days.findIndex((d) => d.day === pl.day); if (idx < 0) return;
+  Object.entries(pl.custom).forEach(([id, p]) => { if (!state.trip.places[id]) { state.edits.places[id] = p; state.trip.places[id] = p; } });
+  saveEdits();
+  selectDay(idx);
+  const day = state.trip.days[idx];
+  day.stops = pl.stops; normalizeModes(day); commitDay(day);
+  toast(`${day.day}일차에 받은 일정을 적용했어요`);
+}
+function handleSharedPlan() {
+  const t = new URLSearchParams(location.search).get('plan'); if (!t) return;
+  history.replaceState(null, '', location.pathname + location.hash);
+  const pl = parsePlan(t);
+  if (!pl || !state.trip.days.some((d) => d.day === pl.day)) { toast('공유 링크를 읽지 못했어요'); return; }
+  const idx = state.trip.days.findIndex((d) => d.day === pl.day); selectDay(idx);
+  const box = document.createElement('div'); box.className = 'share-banner'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', '받은 일정');
+  box.innerHTML = `<b>${pl.day}일차 일정을 받았어요</b>
+    <ol>${pl.stops.map((x) => `<li>${x.time ? `${esc(x.time)} ` : ''}${esc((state.trip.places[x.place] || pl.custom[x.place]).name)}</li>`).join('')}</ol>
+    <p class="muted">적용하면 이 기기의 ${pl.day}일차 일정이 바뀌어요. 원래 일정으로 되돌릴 수 있어요.</p>
+    <div class="row"><button type="button" class="btn" data-share="apply">내 일정에 적용</button><button type="button" class="btn-ghost" data-share="close">닫기</button></div>`;
+  box.addEventListener('click', (e) => {
+    const a = e.target.closest('[data-share]'); if (!a) return;
+    if (a.dataset.share === 'apply') applyPlan(pl);
+    box.remove();
+  });
+  document.body.append(box);
+}
+
 function onEditAction(act, idx) {
   const day = state.trip.days[state.dayIdx];
+  if (act === 'share-day') { shareDay(day); return; }
   if (act === 'nearby') { state.showNearby = state.showNearby === false; LS.set(KEY.nearby, state.showNearby); const keep = $('#day').scrollTop; renderDay(); $('#day').scrollTop = keep; return; }
   if (act === 'edit') { state.editing = !state.editing; const keep = $('#day').scrollTop; renderDay(); $('#day').scrollTop = keep; return; }
   if (act === 'reset-day') { if (confirm(`${day.day}일차를 원래 일정으로 되돌릴까요?`)) resetDay(day); return; }
@@ -2059,6 +2124,7 @@ async function main() {
   await startMap();
   selectDay(state.dayIdx);
   handleShare();
+  handleSharedPlan();
 }
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-near-add]');
