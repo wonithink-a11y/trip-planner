@@ -84,6 +84,21 @@ a { color: inherit; }
 .map-locate { top: 92px; color: #171717; }
 .map-toggle:hover, .map-locate:hover { background: #ffffff; }
 .map-badge { left: 8px; top: 8px; font-size: 12px; line-height: 16px; color: #525252; padding: 4px 8px; border-radius: 6px; }
+.map-search { position: absolute; left: 8px; top: 36px; z-index: 600; width: min(360px, calc(100% - 64px)); color: #171717; }
+.map-search-btn { display: inline-flex; align-items: center; gap: 6px; background: rgba(255, 255, 255, 0.96); color: #171717; border: 0; border-radius: 8px; padding: 7px 10px; font: 500 13px/1 var(--font); box-shadow: var(--shadow-float); }
+.map-search-form { display: flex; gap: 6px; align-items: center; background: rgba(255, 255, 255, 0.98); border-radius: 10px; padding: 6px; box-shadow: var(--shadow-float); }
+.map-search-form[hidden], .map-hits[hidden], .map-search-btn[hidden] { display: none; }
+.map-search-form input { flex: 1; min-width: 0; font: 14px/1.2 var(--font); color: #171717; background: #fff; border: 1px solid #d4d4d8; border-radius: 8px; padding: 8px 10px; }
+.map-search-form .btn-ghost { color: #171717; border-color: #d4d4d8; background: #fff; }
+.map-hits { list-style: none; margin: 6px 0 0; padding: 4px 0; max-height: 40dvh; overflow: auto; background: rgba(255, 255, 255, 0.98); border-radius: 10px; box-shadow: var(--shadow-float); font-size: 13px; }
+.map-hits li { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid #ececef; cursor: pointer; }
+.map-hits li:last-child { border-bottom: 0; }
+.map-hits li > div { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.map-hits li b { font-weight: 500; }
+.map-hits li span:not(.hit-n) { color: #6b7280; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.map-hits li.muted, .map-hits li.caution-text { cursor: default; color: #525252; padding: 10px; }
+.map-hits .btn-ghost { color: #171717; border-color: #d4d4d8; background: #fff; }
+.hit-n { flex: none; width: 20px; height: 20px; border-radius: 50%; color: #fff; display: grid; place-items: center; font: 600 11px/1 var(--font); }
 .map-empty { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 24px; color: var(--text-2); font-size: 14px; }
 
 .day { flex: 1; overflow-y: auto; padding: 20px 16px calc(32px + env(safe-area-inset-bottom)); -webkit-overflow-scrolling: touch; }

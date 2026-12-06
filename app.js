@@ -554,6 +554,7 @@ class LeafletView {
     this.map.on('zoomend', () => this.relayout());
   }
   clear() { this.lines.clearLayers(); this.pins.clearLayers(); this.segLayers.clear(); this.markerById.clear(); this.items.clear(); }
+  removeMarker(id) { const mk = this.markerById.get(id); if (mk) { this.pins.removeLayer(mk); this.markerById.delete(id); this.items.delete(id); } }
   relayout() {
     const pos = spreadLayout([...this.items.values()], this.map.getZoom());
     this.markerById.forEach((mk, id) => { const p = pos.get(id); if (p) mk.setLatLng([p.lat, p.lng]); });
@@ -616,6 +617,7 @@ class GoogleView {
     this.map.addListener('zoom_changed', () => this.relayout());
     return this;
   }
+  removeMarker(id) { const r = this.markers.get(id); if (r) { r.mk.map = null; this.markers.delete(id); } }
   relayout() {
     const pos = spreadLayout([...this.markers.entries()].map(([id, r]) => ({ id, lat: r.m.lat, lng: r.m.lng })), this.map.getZoom() || 10);
     this.markers.forEach((r, id) => { const p = pos.get(id); if (p) r.mk.position = { lat: p.lat, lng: p.lng }; });
@@ -1275,7 +1277,7 @@ function focusSeg(i, fitMap = true) {
 
 function selectDay(idx) {
   if (pickSlot) cancelMapPick();
-  state.orderSug = null;
+  state.orderSug = null; if (state.mapHits?.length) closeMapSearch(false);
   state.dayIdx = Math.max(-1, Math.min(state.trip.days.length - 1, idx));
   LS.set(KEY.day, state.dayIdx);
   history.replaceState(null, '', state.dayIdx < 0 ? '#all' : `#d${state.trip.days[state.dayIdx].day}`);
@@ -1941,33 +1943,114 @@ async function gSearchHits(q) {
   const { places } = await Place.searchByText({ textQuery: q, fields: ['displayName', 'formattedAddress', 'location'], maxResultCount: 5, region: 'us', locationBias: { center: { lat: 37.77, lng: -122.42 }, radius: 50000 } });
   return (places || []).map((pl) => { const [lat, lon] = llOf(pl.location); return { lat, lon, name: pl.displayName, display_name: `${pl.displayName}, ${pl.formattedAddress || ''}`.replace(/, $/, '') }; });
 }
-async function searchPlaces(q) {
-  const ul = $('#searchResults'); if (!ul || !q.trim()) return;
+/** 장소 검색 공통: Nominatim(무료, 초당 1회 이하) → 결과가 없고 Google 모드면 Google 검색(1회 호출). 공유 텍스트도 이름을 뽑아 찾는다 */
+async function findPlaces(q) {
   let pre = null;
   if (/https?:\/\//i.test(q)) { // Google 지도에서 공유(복사)한 텍스트
     const sh = parseShared(q);
-    if (!sh.name) { ul.innerHTML = '<li class="muted">링크만으로는 장소를 알 수 없어요. 식당 이름이 함께 복사되도록 공유해 주세요.</li>'; return; }
-    q = sh.name; const inp = $('#placeQ'); if (inp) inp.value = q;
+    if (!sh.name) return { err: '링크만으로는 장소를 알 수 없어요. 식당 이름이 함께 복사되도록 공유해 주세요.' };
+    q = sh.name;
     if (sh.ll) pre = { ...sh.ll, name: sh.name, display_name: sh.name };
   }
-  if (Date.now() - lastSearchAt < 1100) { toast('잠시 후 다시 검색해 주세요'); return; } // Nominatim 이용 정책: 초당 1회 이하
+  if (Date.now() - lastSearchAt < 1100) return { throttled: true, q }; // Nominatim 이용 정책: 초당 1회 이하
   lastSearchAt = Date.now();
-  ul.innerHTML = '<li class="muted">찾는 중…</li>';
   try {
     const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&accept-language=ko,en&viewbox=-123.2,38.2,-121.5,37.0&bounded=1&q=${encodeURIComponent(q.trim())}`;
     const res = await fetch(url); if (!res.ok) throw new Error(`Nominatim ${res.status}`);
-    let list = await res.json();
-    let viaGoogle = false;
-    if (!list.length && !pre && state.engine === 'google') { // 무료 검색에 없으면 Google 검색(1회 호출)
+    let list = await res.json(), viaGoogle = false;
+    if (!list.length && !pre && state.engine === 'google') {
       try { list = await gSearchHits(q.trim()); viaGoogle = list.length > 0; } catch (e) { console.warn('Google 장소 검색 실패', e); }
     }
     if (pre) list = [pre, ...list];
-    state.searchHits = list;
-    ul.innerHTML = list.length
-      ? list.map((r, k) => `<li><div><b>${esc(r.name || r.display_name.split(',')[0])}</b><span>${esc(r.display_name)}</span></div><button type="button" class="btn-ghost sm" data-act="pick" data-idx="${k}">넣기</button></li>`).join('') + (viaGoogle ? '<li class="muted">무료 검색에 없어 Google 검색으로 찾았어요.</li>' : '')
-      : '<li class="muted">찾지 못했어요. 영어 이름이나 주소로 다시 찾아보세요.</li>';
-  } catch (e) { console.warn(e); ul.innerHTML = '<li class="caution-text">검색하지 못했어요. 검색 서버가 바쁘거나 연결이 약해요. 잠시 후 다시 해 보세요.</li>'; }
+    return { q, list, viaGoogle };
+  } catch (e) { console.warn(e); return { err: '검색하지 못했어요. 검색 서버가 바쁘거나 연결이 약해요. 잠시 후 다시 해 보세요.', caution: true }; }
 }
+/** 검색 결과의 종류(Nominatim category/type)를 앱의 장소 종류로 바꾼다 */
+function hitCat(r) {
+  const c = r.category, t = r.type;
+  if (['restaurant', 'cafe', 'fast_food', 'bar', 'pub', 'food_court', 'ice_cream', 'biergarten'].includes(t) || ['bakery', 'confectionery', 'deli', 'coffee'].includes(t)) return 'food';
+  if (c === 'shop' || ['mall', 'marketplace', 'department_store', 'supermarket'].includes(t)) return 'shop';
+  if (c === 'railway' || c === 'public_transport' || ['aerodrome', 'station', 'ferry_terminal'].includes(t)) return 'transit';
+  if (c === 'tourism' && ['hotel', 'motel', 'guest_house', 'hostel'].includes(t)) return 'hotel';
+  return 'sight';
+}
+async function searchPlaces(q) {
+  const ul = $('#searchResults'); if (!ul || !q.trim()) return;
+  ul.innerHTML = '<li class="muted">찾는 중…</li>';
+  const r = await findPlaces(q);
+  if (r.throttled) { toast('잠시 후 다시 검색해 주세요'); ul.innerHTML = ''; return; }
+  if (r.err) { ul.innerHTML = `<li class="${r.caution ? 'caution-text' : 'muted'}">${esc(r.err)}</li>`; return; }
+  const inp = $('#placeQ'); if (inp && r.q !== q) inp.value = r.q;
+  state.searchHits = r.list;
+  ul.innerHTML = r.list.length
+    ? r.list.map((h, k) => `<li><div><b>${esc(h.name || h.display_name.split(',')[0])}</b><span>${esc(h.display_name)}</span></div><button type="button" class="btn-ghost sm" data-act="pick" data-idx="${k}">넣기</button></li>`).join('') + (r.viaGoogle ? '<li class="muted">무료 검색에 없어 Google 검색으로 찾았어요.</li>' : '')
+    : '<li class="muted">찾지 못했어요. 영어 이름이나 주소로 다시 찾아보세요.</li>';
+}
+/** 검색 결과를 "직접 추가한 장소"로 저장하고 ID를 돌려준다(같은 좌표가 있으면 재사용) */
+function customPlaceFromHit(r) {
+  const lat = r5(+r.lat), lng = r5(+r.lon);
+  let id = Object.keys(state.edits.places).find((x) => { const p = state.edits.places[x]; return p.lat === lat && p.lng === lng; });
+  if (!id) {
+    id = `u${Date.now().toString(36)}`;
+    const cat = hitCat(r);
+    const p = { name: r.name || r.display_name.split(',')[0], query: r.display_name, lat, lng, custom: true, cat, area: '직접 추가한 장소' };
+    if (cat === 'food') { p.food = { meal: null, cuisine: '', dishes: [], rating: null, priceLevel: null, note: '' }; p.stay = 60; }
+    state.edits.places[id] = p; state.trip.places[id] = p; saveEdits();
+  }
+  return id;
+}
+function pickSearchHit(k) {
+  const r = state.searchHits?.[k]; if (!r) return;
+  insertStop(state.trip.days[state.dayIdx], customPlaceFromHit(r), +$('#addPos').value, $('#addMode').value || null);
+}
+
+/* ---------------- 지도 안에서 장소 찾기: 결과를 핀으로 보여 주고 바로 일정에 넣는다 ---------------- */
+state.mapHits = [];
+function clearHitMarkers() { state.mapHits.forEach((_, k) => state.view?.removeMarker?.(`hit-${k}`)); }
+function closeMapSearch(hide = true) {
+  clearHitMarkers(); state.mapHits = [];
+  const ul = $('#mapHits'); if (ul) { ul.innerHTML = ''; ul.hidden = true; }
+  if (hide) { $('#mapSearchForm').hidden = true; $('#btnMapSearch').hidden = false; $('#btnMapSearch').setAttribute('aria-expanded', 'false'); }
+}
+async function runMapSearch(q) {
+  q = q.trim(); if (!q) return;
+  const ul = $('#mapHits'); ul.hidden = false; ul.innerHTML = '<li class="muted">찾는 중…</li>';
+  const r = await findPlaces(q);
+  if (r.throttled) { ul.innerHTML = '<li class="muted">잠시 후 다시 검색해 주세요</li>'; return; }
+  if (r.err) { ul.innerHTML = `<li class="${r.caution ? 'caution-text' : 'muted'}">${esc(r.err)}</li>`; return; }
+  clearHitMarkers(); state.mapHits = r.list;
+  if (!r.list.length) { ul.innerHTML = '<li class="muted">찾지 못했어요. 영어 이름이나 주소로 다시 찾아보세요.</li>'; return; }
+  const pts = [];
+  r.list.forEach((h, k) => {
+    const lat = +h.lat, lng = +h.lon; pts.push([lat, lng]);
+    const name = h.name || h.display_name.split(',')[0];
+    state.view?.addMarker({ id: `hit-${k}`, lat, lng, label: String(k + 1), cat: hitCat(h), title: name, small: true,
+      popup: `<b>${esc(name)}</b><br><span class="pop-see">${esc(h.display_name)}</span><br><a href="#" data-hit-add="${k}">일정에 넣기</a> · <a href="${mapsSearchURL({ query: h.display_name })}" target="_blank" rel="noopener">Google 지도</a>` });
+  });
+  state.view?.fit(pts);
+  ul.innerHTML = r.list.map((h, k) => `<li data-hit-show="${k}"><span class="hit-n" style="background:${CAT[hitCat(h)].color}">${k + 1}</span><div><b>${esc(h.name || h.display_name.split(',')[0])}</b><span>${esc(h.display_name)}</span></div><button type="button" class="btn-ghost sm" data-hit-add="${k}">넣기</button></li>`).join('') + (r.viaGoogle ? '<li class="muted">무료 검색에 없어 Google 검색으로 찾았어요.</li>' : '');
+}
+function addHitToDay(k) {
+  const h = state.mapHits[k]; if (!h) return;
+  if (state.dayIdx < 0) { toast('일차 탭을 먼저 골라 주세요'); return; }
+  const day = state.trip.days[state.dayIdx], last = day.stops.length - 1;
+  const pos = placeOf(day.stops[last].place).type === 'hotel' && last > 0 ? last : last + 1; // 숙소 귀가 앞
+  const id = customPlaceFromHit(h);
+  closeMapSearch();
+  insertStop(day, id, pos, null);
+}
+function bindMapSearch() {
+  const btn = $('#btnMapSearch'), form = $('#mapSearchForm'), q = $('#mapSearchQ');
+  btn.addEventListener('click', () => { btn.hidden = true; form.hidden = false; btn.setAttribute('aria-expanded', 'true'); q.focus(); });
+  $('#mapSearchClose').addEventListener('click', () => closeMapSearch());
+  form.addEventListener('submit', (e) => { e.preventDefault(); runMapSearch(q.value); });
+  $('#mapHits').addEventListener('click', (e) => {
+    const add = e.target.closest('button[data-hit-add]'); if (add) { addHitToDay(+add.dataset.hitAdd); return; }
+    const li = e.target.closest('li[data-hit-show]'); if (li) state.view?.focusMarker(`hit-${li.dataset.hitShow}`);
+  });
+  document.addEventListener('click', (e) => { const a = e.target.closest('a[data-hit-add]'); if (a) { e.preventDefault(); addHitToDay(+a.dataset.hitAdd); state.view?.map?.closePopup?.(); } });
+}
+
 /** 안드로이드 공유 시트(PWA share_target)로 들어온 Google 지도 장소를 장소 찾기에 채운다 */
 function handleShare() {
   const sp = new URLSearchParams(location.search);
@@ -1981,20 +2064,6 @@ function handleShare() {
   toast('공유받은 장소를 찾는 중이에요');
   searchPlaces(raw);
 }
-function pickSearchHit(k) {
-  const r = state.searchHits?.[k]; if (!r) return;
-  const day = state.trip.days[state.dayIdx];
-  const lat = r5(+r.lat), lng = r5(+r.lon);
-  // 같은 좌표로 이미 추가한 장소가 있으면 재사용
-  let id = Object.keys(state.edits.places).find((x) => { const p = state.edits.places[x]; return p.lat === lat && p.lng === lng; });
-  if (!id) {
-    id = `u${Date.now().toString(36)}`;
-    const p = { name: r.name || r.display_name.split(',')[0], query: r.display_name, lat, lng, custom: true, area: '직접 추가한 장소' };
-    state.edits.places[id] = p; state.trip.places[id] = p; saveEdits();
-  }
-  insertStop(day, id, +$('#addPos').value, $('#addMode').value || null);
-}
-
 /** 편집 결과를 trip.json 형식으로 내보낸다(직접 추가한 장소는 좌표를 장소에 넣어 둔다) */
 function exportTripJSON() {
   // 숙소와 상관없는 날은 지금 일정(편집 포함), 숙소를 쓰는 날은 숙소 선택지마다 편집한 일정을 제자리(기본 일정 또는 lodging.options.*.days)에 넣는다
@@ -2398,7 +2467,7 @@ async function main() {
   if (LS.get(KEY.mapBig, false)) $('#app').classList.add('map-big');
   const todayIdx = state.trip.days.findIndex((d) => d.date === todayYMD(state.trip.timezone)); // 여행 중이면 오늘 탭부터
   state.dayIdx = dayFromHash() ?? (todayIdx >= 0 ? todayIdx : Math.max(-1, Math.min(LS.get(KEY.day, 0), state.trip.days.length - 1)));
-  renderTabs(); renderLegend(); bindUI(); bindSettings(); bindHotelDialog(); renderQuick(); loadFx();
+  renderTabs(); renderLegend(); bindUI(); bindMapSearch(); bindSettings(); bindHotelDialog(); renderQuick(); loadFx();
   await startMap();
   selectDay(state.dayIdx);
   handleShare();
