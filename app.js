@@ -1068,6 +1068,7 @@ function focusSeg(i, fitMap = true) {
 
 function selectDay(idx) {
   if (pickSlot) cancelMapPick();
+  state.orderSug = null;
   state.dayIdx = Math.max(-1, Math.min(state.trip.days.length - 1, idx));
   LS.set(KEY.day, state.dayIdx);
   history.replaceState(null, '', state.dayIdx < 0 ? '#all' : `#d${state.trip.days[state.dayIdx].day}`);
@@ -1486,6 +1487,9 @@ function addPanelHTML(day) {
   const defPos = placeOf(day.stops[last]?.place).type === 'hotel' && last > 0 ? last : last + 1; // 숙소 귀가 앞
   const pos = day.stops.map((s, k) => `<option value="${k + 1}"${k + 1 === defPos ? ' selected' : ''}>${labels[k] ? `${labels[k]}. ` : '숙소 '}${esc(placeOf(s.place).name)} 다음</option>`).join('');
   return `<section class="add-stop" aria-label="장소 추가">
+    <h3>방문 순서 추천</h3>
+    <div class="row"><button type="button" class="btn-ghost" data-act="suggest-order">이동거리가 짧은 순서 찾기</button></div>
+    ${orderSugHTML(day)}
     <h3>장소 넣기</h3>
     <div class="add-grid">
       <label>장소<select id="addPlace">${opts}</select></label>
@@ -1511,11 +1515,63 @@ function insertStop(day, placeId, pos, mode) {
   commitDay(day);
   toast(`${placeOf(placeId).name}을(를) 넣었어요`);
 }
+/** 방문 순서 추천: 첫 장소·숙소로 끝나는 마지막 장소·시각을 정해 둔 장소는 제자리에 두고, 나머지만 직선거리(×1.3)가 가장 짧게 다시 놓는다. 호출·요금 없음 */
+function suggestOrder(day) {
+  const st = day.stops, n = st.length;
+  const pts = st.map((x) => coordOf(x.place));
+  const endHotel = n > 1 && placeOf(st[n - 1].place).type === 'hotel';
+  const free = st.map((x, k) => k).filter((k) => k > 0 && !(endHotel && k === n - 1) && !st[k].time && pts[k]);
+  if (free.length < 2) return null;
+  const total = (order) => { let t = 0; for (let k = 1; k < n; k++) { const a = pts[order[k - 1]], b = pts[order[k]]; if (a && b) t += distM(a, b) * 1.3; } return t; };
+  const place = (perm) => { const o = st.map((x, k) => k); free.forEach((slot, i) => { o[slot] = perm[i]; }); return o; };
+  const before = total(st.map((x, k) => k));
+  let best = free.slice(), bestCost = total(place(best));
+  if (free.length <= 8) { // 8곳 이하면 모든 순서를 따져 가장 짧은 것을 고른다
+    const rec = (cur, rest) => {
+      if (!rest.length) { const c = total(place(cur)); if (c < bestCost - 1e-6) { bestCost = c; best = cur.slice(); } return; }
+      rest.forEach((v, i) => rec([...cur, v], [...rest.slice(0, i), ...rest.slice(i + 1)]));
+    };
+    rec([], free.slice());
+  } else { // 많으면 가까운 곳부터 잇고 2-opt로 다듬는다
+    let improved = true;
+    while (improved) {
+      improved = false;
+      for (let i = 0; i < best.length - 1; i++) for (let j = i + 1; j < best.length; j++) {
+        const cand = [...best.slice(0, i), ...best.slice(i, j + 1).reverse(), ...best.slice(j + 1)];
+        const c = total(place(cand)); if (c < bestCost - 1e-6) { best = cand; bestCost = c; improved = true; }
+      }
+    }
+  }
+  return { order: place(best), before, after: bestCost };
+}
+function orderSugHTML(day) {
+  const sg = state.orderSug; if (!sg || sg.day !== day.day) return '';
+  const km = (m) => (m / 1000).toFixed(1);
+  return `<div class="order-sug"><b>추천 순서</b> <span class="muted">직선거리 기준 ${km(sg.before)}km → ${km(sg.after)}km (${Math.round((1 - sg.after / sg.before) * 100)}% 짧음)</span>
+    <ol>${sg.order.map((k) => `<li>${esc(placeOf(day.stops[k].place).name)}</li>`).join('')}</ol>
+    <div class="row"><button type="button" class="btn" data-act="apply-order">이 순서로 바꾸기</button><button type="button" class="btn-ghost" data-act="close-order">닫기</button></div>
+    <p class="hint">시각을 정한 장소와 출발·숙소 귀가는 그대로 두고, 이동시간이 아닌 직선거리로 비교한 제안이에요. 영업시간·예약 시간은 직접 확인해 주세요.</p></div>`;
+}
 function onEditAction(act, idx) {
   const day = state.trip.days[state.dayIdx];
   if (act === 'nearby') { state.showNearby = state.showNearby === false; LS.set(KEY.nearby, state.showNearby); const keep = $('#day').scrollTop; renderDay(); $('#day').scrollTop = keep; return; }
   if (act === 'edit') { state.editing = !state.editing; const keep = $('#day').scrollTop; renderDay(); $('#day').scrollTop = keep; return; }
   if (act === 'reset-day') { if (confirm(`${day.day}일차를 원래 일정으로 되돌릴까요?`)) resetDay(day); return; }
+  if (act === 'suggest-order') {
+    const r = suggestOrder(day);
+    if (!r) { toast('순서를 바꿀 장소가 2곳 이상 필요해요'); return; }
+    if (r.after >= r.before * 0.98) { state.orderSug = null; toast('지금 순서가 이미 가장 짧아요(직선거리 기준)'); renderDay(); return; }
+    state.orderSug = { day: day.day, ...r }; const keep = $('#day').scrollTop; renderDay(); $('#day').scrollTop = keep; return;
+  }
+  if (act === 'close-order') { state.orderSug = null; const keep = $('#day').scrollTop; renderDay(); $('#day').scrollTop = keep; return; }
+  if (act === 'apply-order') {
+    const sg = state.orderSug; if (!sg || sg.day !== day.day) return;
+    const old = day.stops, prev = old.map((x) => x.place);
+    const next = sg.order.map((k) => old[k]);
+    next.forEach((x, k) => { if (k > 0 && x.mode === 'walk' && next[k - 1].place !== prev[prev.indexOf(x.place) - 1]) x.mode = autoMode(next[k - 1].place, x.place); });
+    day.stops = next; state.orderSug = null;
+    normalizeModes(day); commitDay(day); toast('추천 순서로 바꿨어요. 되돌리려면 "원래 일정으로"를 누르세요'); return;
+  }
   if (act === 'add') { insertStop(day, $('#addPlace').value, +$('#addPos').value, $('#addMode').value || null); return; }
   const st = day.stops;
   if (act === 'up' && idx > 0) [st[idx - 1], st[idx]] = [st[idx], st[idx - 1]];

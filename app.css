@@ -274,6 +274,9 @@ input[type="password"], input[type="text"], input[type="number"] { height: 40px;
 .add-grid { display: grid; grid-template-columns: 1fr; gap: 8px; }
 @media (min-width: 480px) { .add-grid { grid-template-columns: 2fr 2fr 1.4fr; } }
 .add-grid select { width: 100%; height: 40px; }
+.order-sug { margin-top: 12px; padding: 12px; border: 1px solid var(--line-2); border-radius: 10px; font-size: 13px; }
+.order-sug ol { margin: 8px 0; padding-left: 20px; line-height: 1.7; }
+.add-stop h3 + .row + .order-sug + h3 { margin-top: 16px; }
 .search-results { list-style: none; margin: 8px 0 0; padding: 0; font-size: 13px; }
 .search-results li { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .search-results li > div { flex: 1; min-width: 0; display: flex; flex-direction: column; }
