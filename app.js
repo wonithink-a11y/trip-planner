@@ -10,7 +10,7 @@ const LS = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* 저장 불가 환경 */ } },
   del(k) { try { localStorage.removeItem(k); } catch { /* noop */ } },
 };
-const KEY = { wx: 'tp.weather.v1', checks: 'tp.checks.v1', transit: 'tp.transitRoutes.v1', settings: 'tp.settings.v1', fares: 'tp.fares.v1', osm: 'tp.osmRoutes.v1', gplaces: 'tp.gPlaces.v1', day: 'tp.day.v1', mapBig: 'tp.mapBig.v1', nearby: 'tp.nearby.v1', minRating: 'tp.minRating.v1', gUsage: 'tp.gUsage.v1', edits: 'tp.edits.v1', lodging: 'tp.lodging.v1', quotes: 'tp.lodgingQuotes.v1', fx: 'tp.fx.v1', customLodging: 'tp.customLodging.v1', resv: 'tp.resv.v1', dom: 'tp.domestic.v1', zones: 'tp.zones.v1', offline: 'tp.offline.v1', progress: 'tp.progress.v1', simNow: 'tp.simNow.v1' };
+const KEY = { wx: 'tp.weather.v1', checks: 'tp.checks.v1', transit: 'tp.transitRoutes.v1', settings: 'tp.settings.v1', fares: 'tp.fares.v1', osm: 'tp.osmRoutes.v1', gplaces: 'tp.gPlaces.v1', day: 'tp.day.v1', mapBig: 'tp.mapBig.v1', nearby: 'tp.nearby.v1', minRating: 'tp.minRating.v1', gUsage: 'tp.gUsage.v1', edits: 'tp.edits.v1', lodging: 'tp.lodging.v1', quotes: 'tp.lodgingQuotes.v1', fx: 'tp.fx.v1', customLodging: 'tp.customLodging.v1', resv: 'tp.resv.v1', dom: 'tp.domestic.v1', zones: 'tp.zones.v1', offline: 'tp.offline.v1', progress: 'tp.progress.v1', simNow: 'tp.simNow.v1', catHide: 'tp.catHide.v1' };
 const DEFAULT_SETTINGS = { people: 3, engine: 'auto', apiKey: '', currency: 'USD', fxManual: null, uber: { base: 3, mile: 2, min: 0.4, floor: 10 } };
 const GPLACE_COORD_TTL = 30 * 864e5; // Google 좌표는 30일까지만 보관 (Place ID는 무기한 허용)
 
@@ -536,7 +536,7 @@ function catOf(id) {
   if (pl.area === '공항' || /역$|Caltrain|BART|선착장|승차장|공항/.test(pl.name || '')) return 'transit';
   return 'sight';
 }
-function markerHTML(m) { const c = CAT[m.cat]; return `<div class="marker${c ? ' cat' : ''}${m.hotel ? ' hotel' : ''}${m.label.length > 2 ? ' wide' : ''}${m.small ? ' sm' : ''}${m.near ? ' near' : ''}"${c ? ` style="--cat:${c.color}"` : ''}>${m.hotel ? BED : esc(m.label)}</div>`; }
+function markerHTML(m) { const c = CAT[m.cat]; return `<div data-cat="${esc(m.cat || '')}" class="marker${c ? ' cat' : ''}${m.hotel ? ' hotel' : ''}${m.label.length > 2 ? ' wide' : ''}${m.small ? ' sm' : ''}${m.near ? ' near' : ''}"${c ? ` style="--cat:${c.color}"` : ''}>${m.hotel ? BED : esc(m.label)}</div>`; }
 // 이동수단 색이 아주 어두우면(우버 검정) 다크 화면의 목록에서는 밝은 회색으로 보이게 표시
 function modeAttrs(mode) {
   const c = String(mode.color || '#888').replace('#', '');
@@ -619,7 +619,7 @@ class LeafletView {
   addMarker(m) {
     const icon = L.divIcon({ className: 'pin-icon', html: markerHTML(m), iconSize: null, iconAnchor: m.small ? [10, 10] : [13, 13] });
     const mk = L.marker([m.lat, m.lng], { icon, zIndexOffset: m.hotel ? 0 : 100, title: m.title }).addTo(this.pins);
-    mk.bindPopup(m.popup, { closeButton: false, offset: [0, -8] });
+    mk.bindPopup(typeof m.popup === 'function' ? () => m.popup() : m.popup, { closeButton: false, offset: [0, -8], maxWidth: 300 });
     this.markerById.set(m.id, mk); this.items.set(m.id, { id: m.id, lat: m.lat, lng: m.lng });
     clearTimeout(this._rl); this._rl = setTimeout(() => this.relayout(), 0);
   }
@@ -719,7 +719,7 @@ class GoogleView {
     const content = el.firstElementChild;
     content.style.transform = 'translateY(50%)'; // 기본 기준점(아래 가운데)을 원 중심으로 맞춤
     const mk = new this.AME({ map: this.map, position: { lat: m.lat, lng: m.lng }, content, title: m.title, zIndex: m.hotel ? 1 : 10 });
-    mk.addListener('click', () => { this.info.setContent(m.popup); this.info.open({ map: this.map, anchor: mk }); });
+    mk.addListener('click', () => { this.info.setContent(typeof m.popup === 'function' ? m.popup() : m.popup); this.info.open({ map: this.map, anchor: mk }); });
     this.markers.set(m.id, { mk, m });
     clearTimeout(this._rl); this._rl = setTimeout(() => this.relayout(), 0);
   }
@@ -860,7 +860,8 @@ function incStopHTML(id) {
 }
 function renderLegend() {
   $('#legend').innerHTML = Object.values(state.trip.modes).map((m) => `<span><i style="border-color:${m.color}" class="${m.dashed ? 'dash' : ''}"></i>${esc(m.label)}</span>`).join('')
-    + Object.values(CAT).map((c) => `<span><b class="dot" style="background:${c.color}"></b>${esc(c.label)}</span>`).join('')
+    + Object.entries(CAT).map(([k, c]) => `<button type="button" class="cat-toggle" data-cat-toggle="${k}" aria-pressed="${!catHidden().includes(k)}" title="${esc(c.label)} 핀 ${catHidden().includes(k) ? '보이기' : '숨기기'}"><b class="dot" style="background:${c.color}"></b>${esc(c.label)}</button>`).join('')
+    + (catHidden().length ? '<button type="button" class="cat-toggle all" data-cat-toggle="*">모두 보기</button>' : '')
     + (state.zones.length ? `<button type="button" class="zone-toggle" data-zones-toggle aria-pressed="${zonesOn()}" title="빨간 범위: 여행 안내 기준 주의 구역 · 주황 칸: SFPD 강도·폭행 신고 상위 2% 칸"><b class="dot zone"></b>주의 구역 ${zonesOn() ? '켬' : '끔'}</button>` : '');
 }
 function feeText(p) {
@@ -1401,6 +1402,11 @@ function endFlightMap() {
   state.flightMap = false; $('#btnFlightBack').hidden = true; $('#mapSearch').hidden = false;
 }
 const flightPopup = (f, g) => `<b>${esc(f.dir)} ${esc(f.airline || '')} ${esc(f.flightNo || '편명 미확인')}</b><br>${esc(g.A.name)} ${esc(f.from)} → ${esc(g.B.name)} ${esc(f.to)}<br>약 ${g.km.toLocaleString()}km · 비행 ${fmtDur((new Date(f.arrive) - new Date(f.depart)) / 1000)}`;
+document.addEventListener('click', (e) => {
+  const ct = e.target.closest('[data-cat-toggle]'); if (ct) { toggleCat(ct.dataset.catToggle); return; }
+  const pl = e.target.closest('[data-pop-lodging]'); if (pl) { e.preventDefault(); const [slot, k] = pl.dataset.popLodging.split(':'); state.view?.map?.closePopup?.(); setLodging(slot, k); return; }
+  const pf = e.target.closest('[data-pop-food]'); if (pf) { e.preventDefault(); loadPopFood(pf.dataset.popFood, pf); return; }
+});
 document.addEventListener('click', (e) => { if (e.target.closest('[data-zones-toggle]')) { LS.set(KEY.zones, !zonesOn()); renderLegend(); applyZones(); return; } const b = e.target.closest('[data-flight-map]'); if (b) showFlightMap(+b.dataset.flightMap); });
 
 function drawDayOnMap(day, labels) {
@@ -1420,13 +1426,105 @@ function drawDayOnMap(day, labels) {
     const pl = placeOf(g.id);
     g.label = g.hotel ? 'H' : g.labels.join('·');
     const gd = guideOf(g.id);
-    g.popup = `<b>${esc(pl.name)}</b>${gd?.see?.length ? `<br><span class="pop-see">${gd.see.slice(0, 2).map(esc).join(' · ')}</span>` : ''}${g.times.length ? `<br>${g.times.map(esc).join(', ')}` : ''}${'feeUSD' in pl ? `<br>${pl.feeUSD == null ? '입장료 미확인' : pl.feeUSD === 0 ? '무료' : `입장료 ${fmtUSD(pl.feeUSD)}`}` : ''}`;
+    g.popup = hotelPopupFn(g.id) || foodPopupFn(g.id, pl, g) || `<b>${esc(pl.name)}</b>${gd?.see?.length ? `<br><span class="pop-see">${gd.see.slice(0, 2).map(esc).join(' · ')}</span>` : ''}${g.times.length ? `<br>${g.times.map(esc).join(', ')}` : ''}${'feeUSD' in pl ? `<br>${pl.feeUSD == null ? '입장료 미확인' : pl.feeUSD === 0 ? '무료' : `입장료 ${fmtUSD(pl.feeUSD)}`}` : ''}`;
     v.addMarker(g); pts.push([g.lat, g.lng]);
   });
   state.dayPoints = pts;
   v.fit(pts);
   if (state.showNearby !== false) nearbyOf(day).forEach((n) => v.addMarker({ id: `near-${n.id}`, lat: n.lat, lng: n.lng, label: NEAR_ICON[n.cat] || '·', small: true, near: true, cat: NEAR_CAT[n.cat], title: n.name,
-    popup: `<b>${esc(n.name)}</b><br>${NEAR_LABEL[n.cat] || ''} · ${nearDist(n)}${nearRating(n)}${n.note ? `<br><span class="pop-see">${esc(n.note)}</span>` : ''}<br><a href="${mapsSearchURL(n)}" target="_blank" rel="noopener">Google 지도</a> · <a href="#" data-near-add="${esc(n.id)}">일정에 넣기</a>` }));
+    popup: n.cat === 'food' ? () => foodPopupHTML(`near-${n.id}`, { name: n.name, lat: n.lat, lng: n.lng, note: n.note, query: n.query }, `<br><a href="#" data-near-add="${esc(n.id)}">일정에 넣기</a>`) : `<b>${esc(n.name)}</b><br>${NEAR_LABEL[n.cat] || ''} · ${nearDist(n)}${nearRating(n)}${n.note ? `<br><span class="pop-see">${esc(n.note)}</span>` : ''}<br><a href="${mapsSearchURL(n)}" target="_blank" rel="noopener">Google 지도</a> · <a href="#" data-near-add="${esc(n.id)}">일정에 넣기</a>` }));
+}
+
+/* ---------------- 지도 핀 팝업: 숙소 요금, 식당·근처 식당 가격 ---------------- */
+/** 숙소 슬롯 핀이면 지금 숙소와 다른 후보의 1박·총액·평점을 보여 주는 팝업(열 때마다 새로 만든다) */
+function hotelPopupFn(id, extra = '') {
+  const L = state.trip.lodging?.[id]; if (!L) return null;
+  return () => {
+    const cur = lodgingChoice(id), keys = [cur, ...Object.keys(L.options).filter((k) => k !== cur)];
+    const row = (k) => {
+      const o = L.options[k], n = nightlyFor(o), c = lodgingCost(id, k);
+      const price = n != null ? `1박 ${fmtUSD(n)}${nightlyApprox(o) ? '(3명 요금)' : ''}` : '1박 미확인';
+      const total = c.total != null ? ` · ${L.nights}박 ${c.src === 'quote' ? '견적' : '약'} ${fmtUSD(c.total)}` : '';
+      return `<li${k === cur ? ' class="on"' : ''}><b>${esc(o.place.name)}</b><br><span class="num">${price}${total}</span>${o.rating != null ? ` · ★${o.rating.toFixed(1)}` : ''} ${k === cur ? '<em>지금 일정</em>' : `<a href="#" data-pop-lodging="${esc(id)}:${esc(k)}">이 숙소로</a>`}</li>`;
+    };
+    const cur0 = L.options[cur];
+    const b = `https://www.booking.com/searchresults.html?ss=${encodeURIComponent(cur0.place.name)}&checkin=${L.checkin}&checkout=${L.checkout}&group_adults=${L.guests}&group_children=0&no_rooms=1`;
+    return `<div class="pop"><b>${esc(cur0.place.name)}</b>${extra}<div class="pop-sub">${esc(L.label)} · ${state.settings.people}명 기준 요금</div>
+      <ul class="pop-list">${keys.map(row).join('')}</ul>
+      <div class="pop-note">요금은 Google 호텔 조회값(${esc((L.priceNote || '').match(/\d{4}-\d{2}-\d{2}/)?.[0] || '조회일 미상')}), 총액은 세금 포함 추정. 예약 전 다시 확인하세요.</div>
+      <a href="${b}" target="_blank" rel="noopener">Booking.com 요금</a> · <a href="${mapsSearchURL(cur0.place)}" target="_blank" rel="noopener">Google 지도</a></div>`;
+  };
+}
+/** 이 지도에서 보이는 식당 전체: 일정의 식당 장소 + 근처 식당 후보. key는 gLive 키와 같다 */
+function allFoods() {
+  const out = [];
+  for (const [id, p] of Object.entries(state.trip.places)) { const c = coordOf(id); if (p.food && c) out.push({ key: id, name: p.name, lat: c.lat, lng: c.lng, query: p.query, lvl: p.food.priceLevel, cuisine: p.food.cuisine }); }
+  for (const n of state.nearby || []) if (n.cat === 'food') out.push({ key: `near-${n.id}`, name: n.name, lat: n.lat, lng: n.lng, query: n.query, lvl: null, cuisine: '' });
+  return out;
+}
+const POP_FOOD_RADIUS = 1200, POP_FOOD_MAX = 6;
+function priceInfo(key, lvl) {
+  const l = state.gLive[key];
+  if (l?.range) return `<span class="num">${esc(l.range)}</span>`;
+  if (l?.price) return `<span class="num">${PRICE_TXT[l.price] || ''}</span>`;
+  if (lvl != null) return `<span class="num">${'$'.repeat(lvl)}</span>`;
+  return '<span class="muted">가격 미확인</span>';
+}
+function ratingInfo(key) { const l = state.gLive[key]; return l?.rating != null ? ` · ★${l.rating.toFixed(1)}${l.count ? ` (${l.count.toLocaleString()})` : ''}` : ''; }
+function foodPopupFn(id, pl, g, extra = '') {
+  if (!pl?.food) return null;
+  return () => foodPopupHTML(id, { name: pl.name, lat: g.lat, lng: g.lng, note: pl.food.note, cuisine: pl.food.cuisine, lvl: pl.food.priceLevel, query: pl.query }, extra);
+}
+/** 식당 팝업: 이 식당 가격대·평점 + 반경 1.2km 안 다른 식당의 가격대. Google 모드에서만 버튼으로 불러온다(메모리 보관) */
+function foodPopupHTML(key, f, extra = '') {
+  const near = allFoods().filter((x) => x.key !== key).map((x) => ({ ...x, m: distM(f, x) })).filter((x) => x.m <= POP_FOOD_RADIUS).sort((a, b) => a.m - b.m).slice(0, POP_FOOD_MAX);
+  const need = [key, ...near.map((x) => x.key)].filter((k) => !(k in state.gLive)).length;
+  const load = state.engine === 'google'
+    ? (need ? `<button type="button" class="pop-btn" data-pop-food="${esc(key)}">가격·평점 불러오기 (약 ${need}건 호출)</button>` : '')
+    : '<div class="pop-note">가격대·평점은 Google 모드(설정에 API 키)에서 불러올 수 있어요. 지금은 각 식당의 Google 지도 링크로 확인하세요.</div>';
+  state.popFood ||= {}; state.popFood[key] = { f, extra, items: [{ key, name: f.name, lat: f.lat, lng: f.lng, query: f.query }, ...near] };
+  return `<div class="pop" data-pop-food-wrap="${esc(key)}"><b>${esc(f.name)}</b>${extra}
+    <div class="pop-sub">${f.cuisine ? `${esc(f.cuisine)} · ` : ''}${priceInfo(key, f.lvl)}${ratingInfo(key)}</div>
+    ${f.note ? `<div class="pop-see">${esc(f.note)}</div>` : ''}
+    ${near.length ? `<div class="pop-h">근처 식당 ${near.length}곳 <small>(가까운 순, 거리는 길 따라 추정)</small></div>
+    <ul class="pop-list">${near.map((x) => `<li><a href="${mapsSearchURL(x)}" target="_blank" rel="noopener">${esc(x.name)}</a><br><span class="muted num">약 ${fmtDist(x.m * 1.3)}</span> · ${priceInfo(x.key, x.lvl)}${ratingInfo(x.key)}</li>`).join('')}</ul>` : '<div class="pop-note">근처에 저장한 식당 후보가 없어요.</div>'}
+    ${load}<div class="pop-note">$ ~ $$$$는 Google 가격대 표시예요. 실제 금액은 메뉴판으로 확인하세요.</div></div>`;
+}
+/** Google 모드: 팝업의 식당들 가격대(가능하면 1인 가격 범위)·평점을 불러온다. 결과는 메모리에만 */
+async function loadPopFood(key, btn) {
+  const P = state.popFood?.[key]; if (!P || state.engine !== 'google') return;
+  btn.disabled = true; btn.textContent = '불러오는 중…';
+  try {
+    const { Place } = await google.maps.importLibrary('places');
+    for (const x of P.items) {
+      if (x.key in state.gLive) continue;
+      try {
+        const base = { textQuery: x.query || x.name, maxResultCount: 1, region: 'us', locationBias: { center: { lat: x.lat, lng: x.lng }, radius: 300 } };
+        const fields = ['id', 'rating', 'userRatingCount', 'priceLevel'];
+        gCount('places', 1, 'ts_ent');
+        let res;
+        if (!state.gNoPriceRange) { try { res = await Place.searchByText({ ...base, fields: [...fields, 'priceRange'] }); } catch (e) { state.gNoPriceRange = true; console.warn('priceRange 미지원, 가격대만', e); } }
+        if (!res) res = await Place.searchByText({ ...base, fields });
+        const pl = res.places?.[0];
+        const money = (m) => (m == null ? null : Number(m.units ?? m.amount ?? NaN));
+        const lo = money(pl?.priceRange?.startPrice), hi = money(pl?.priceRange?.endPrice);
+        state.gLive[x.key] = pl ? { rating: pl.rating ?? null, count: pl.userRatingCount ?? null, price: pl.priceLevel || null, range: Number.isFinite(lo) ? `1인 $${lo}${Number.isFinite(hi) ? `–${hi}` : '+'}` : null } : {};
+      } catch (e) { console.warn('식당 가격 실패', x.key, e); state.gLive[x.key] = {}; }
+    }
+  } catch (e) { console.warn('식당 가격 실패', e); toast('식당 정보를 불러오지 못했어요'); }
+  document.querySelectorAll(`[data-pop-food-wrap="${CSS.escape(key)}"]`).forEach((el) => { el.outerHTML = foodPopupHTML(key, P.f, P.extra); });
+  document.querySelectorAll('[data-food]').forEach((el) => { el.outerHTML = foodHTML(el.dataset.food, placeOf(el.dataset.food)); });
+}
+
+/* ---------------- 카테고리별 핀 보기(범례를 눌러 켜고 끔, 이 기기 저장) ---------------- */
+const catHidden = () => LS.get(KEY.catHide, []).filter((k) => CAT[k]);
+function applyCatFilter() { const h = catHidden(); Object.keys(CAT).forEach((k) => $('#app')?.classList.toggle(`hide-cat-${k}`, h.includes(k))); }
+function toggleCat(k) {
+  let h = catHidden();
+  if (k === '*') h = []; else h = h.includes(k) ? h.filter((x) => x !== k) : [...h, k];
+  LS.set(KEY.catHide, h); applyCatFilter(); renderLegend();
+  state.view?.map?.closePopup?.(); state.view?.info?.close?.();
+  if (k !== '*') toast(`${CAT[k].label} 핀을 ${h.includes(k) ? '숨겼어요' : '다시 보여요'}`, 1800);
 }
 
 /* ---------------- 주변 마트·쇼핑 ---------------- */
@@ -2408,7 +2506,8 @@ function renderOverview() {
   const pts = [];
   groups.forEach((g) => {
     g.label = g.hotel ? 'H' : [...g.days].join('·');
-    g.popup = `<b>${esc(g.title)}</b><br>${[...g.days].map((n) => `${n}일차`).join(', ')}`;
+    const days = `<br>${[...g.days].map((n) => `${n}일차`).join(', ')}`;
+    g.popup = hotelPopupFn(g.id, days) || foodPopupFn(g.id, placeOf(g.id), g, days) || `<b>${esc(g.title)}</b>${days}`;
     v?.addMarker(g); pts.push([g.lat, g.lng]);
   });
   state.dayPoints = pts; v?.fit(pts);
@@ -3020,7 +3119,7 @@ async function main() {
   if (LS.get(KEY.mapBig, false)) $('#app').classList.add('map-big');
   const todayIdx = state.trip.days.findIndex((d) => d.date === tripNow().date); // 여행 중이면 오늘 탭부터(미리 보기 시각 포함)
   state.dayIdx = dayFromHash() ?? (todayIdx >= 0 ? todayIdx : Math.max(-1, Math.min(LS.get(KEY.day, 0), state.trip.days.length - 1)));
-  renderTabs(); renderLegend(); bindUI(); bindMapSearch(); bindSettings(); bindHotelDialog(); bindNetwork(); bindLive(); renderQuick(); loadFx();
+  renderTabs(); renderLegend(); applyCatFilter(); bindUI(); bindMapSearch(); bindSettings(); bindHotelDialog(); bindNetwork(); bindLive(); renderQuick(); loadFx();
   await startMap();
   selectDay(state.dayIdx);
   handleShare();

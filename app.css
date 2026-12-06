@@ -540,3 +540,20 @@ input:not([type="checkbox"]):not([type="radio"]), select { border-color: var(--l
 .inc-note.high { color: var(--caution); }
 .zone-warn.night { font-weight: 600; }
 .zone-stat { color: #a61e1e; }
+
+/* ---------------- 핀 팝업(숙소·식당)과 카테고리 보기 ---------------- */
+.pop { font-size: 13px; line-height: 1.45; min-width: 210px; }
+.pop-sub { color: #525252; margin-top: 2px; }
+.pop-h { margin-top: 8px; font-weight: 600; }
+.pop-h small { font-weight: 400; color: #6b6b6b; }
+.pop-list { list-style: none; margin: 4px 0 6px; padding: 0; max-height: 220px; overflow: auto; }
+.pop-list li { padding: 4px 0; border-top: 1px solid rgba(0, 0, 0, 0.08); }
+.pop-list li.on b { color: #c0362c; }
+.pop-list em { font-style: normal; font-size: 11px; color: #c0362c; }
+.pop-note { font-size: 11px; color: #6b6b6b; margin: 4px 0; }
+.pop-btn { margin: 4px 0; font: inherit; font-size: 12px; padding: 4px 10px; border-radius: 8px; border: 1px solid rgba(0, 0, 0, 0.25); background: #fff; color: #171717; cursor: pointer; }
+.map-legend .cat-toggle { display: inline-flex; align-items: center; gap: 4px; font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+.map-legend .cat-toggle[aria-pressed="false"] { opacity: 0.4; text-decoration: line-through; }
+.map-legend .cat-toggle.all { border: 1px solid rgba(0, 0, 0, 0.25); border-radius: 999px; padding: 0 8px; }
+#app.hide-cat-hotel .marker[data-cat="hotel"], #app.hide-cat-food .marker[data-cat="food"], #app.hide-cat-sight .marker[data-cat="sight"],
+#app.hide-cat-shop .marker[data-cat="shop"], #app.hide-cat-transit .marker[data-cat="transit"] { display: none; }
