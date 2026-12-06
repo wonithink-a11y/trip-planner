@@ -579,6 +579,16 @@ class LeafletView {
     ls.forEach((l) => l.addTo(this.lines));
     this.segLayers.set(seg.i, ls);
   }
+  showFlight(g, f) { // Leaflet은 경도를 이어 붙인 점으로 그려 날짜변경선을 건넌다
+    const pop = flightPopup(f, g);
+    L.polyline(g.pts, { color: '#fff', weight: 7, opacity: 0.8, lineCap: 'round', interactive: false }).addTo(this.lines);
+    L.polyline(g.pts, { color: '#1c7ed6', weight: 3, opacity: 0.95, dashArray: '8 8', lineCap: 'round' }).addTo(this.lines).bindPopup(pop);
+    const end = g.pts[g.pts.length - 1];
+    this.addMarker({ id: 'fl-a', lat: g.pts[0][0], lng: g.pts[0][1], label: f.from, cat: 'transit', title: g.A.name, popup: pop });
+    this.addMarker({ id: 'fl-b', lat: end[0], lng: end[1], label: f.to, cat: 'transit', title: g.B.name, popup: pop });
+    this.addMarker({ id: 'fl-m', lat: g.mid[0], lng: g.mid[1], label: '✈', cat: 'transit', small: true, title: f.flightNo || '항공편', popup: pop });
+    this.fit(g.pts);
+  }
   fit(points) { if (points.length) this.map.fitBounds(L.latLngBounds(points), { paddingTopLeft: [24, 44], paddingBottomRight: [24, 56], maxZoom: 16 }); }
   focusMarker(id) { const mk = this.markerById.get(id); if (mk) { this.map.setView(mk.getLatLng(), Math.max(this.map.getZoom(), 15)); mk.openPopup(); } }
   highlight(i) {
@@ -617,12 +627,24 @@ class GoogleView {
     this.map.addListener('zoom_changed', () => this.relayout());
     return this;
   }
+  showFlight(g, f) { // Google은 geodesic 선이 날짜변경선을 알아서 건넌다
+    const pop = flightPopup(f, g);
+    const line = new google.maps.Polyline({ path: [{ lat: g.A.lat, lng: g.A.lng }, { lat: g.B.lat, lng: g.B.lng }], geodesic: true, map: this.map, strokeOpacity: 0, zIndex: 2,
+      icons: [{ icon: { path: 'M 0,-1 0,1', strokeOpacity: 0.95, strokeColor: '#1c7ed6', scale: 3 }, offset: '0', repeat: '14px' }] });
+    line.addListener('click', (e) => { this.info.setContent(pop); this.info.setPosition(e.latLng); this.info.open({ map: this.map }); });
+    this.extra = [...(this.extra || []), line];
+    const [mla, mlo] = g.wrapped[32];
+    this.addMarker({ id: 'fl-a', lat: g.A.lat, lng: g.A.lng, label: f.from, cat: 'transit', title: g.A.name, popup: pop });
+    this.addMarker({ id: 'fl-b', lat: g.B.lat, lng: g.B.lng, label: f.to, cat: 'transit', title: g.B.name, popup: pop });
+    this.addMarker({ id: 'fl-m', lat: mla, lng: mlo, label: '✈', cat: 'transit', small: true, title: f.flightNo || '항공편', popup: pop });
+    this.fit(g.wrapped);
+  }
   removeMarker(id) { const r = this.markers.get(id); if (r) { r.mk.map = null; this.markers.delete(id); } }
   relayout() {
     const pos = spreadLayout([...this.markers.entries()].map(([id, r]) => ({ id, lat: r.m.lat, lng: r.m.lng })), this.map.getZoom() || 10);
     this.markers.forEach((r, id) => { const p = pos.get(id); if (p) r.mk.position = { lat: p.lat, lng: p.lng }; });
   }
-  clear() { this.segLayers.forEach((ls) => ls.forEach((l) => l.setMap(null))); this.markers.forEach((m) => (m.map = null)); this.segLayers.clear(); this.markers.clear(); this.info.close(); }
+  clear() { this.segLayers.forEach((ls) => ls.forEach((l) => l.setMap(null))); this.markers.forEach((m) => (m.map = null)); this.segLayers.clear(); this.markers.clear(); this.info.close(); (this.extra || []).forEach((l) => l.setMap(null)); this.extra = []; }
   addMarker(m) {
     const el = document.createElement('div'); el.innerHTML = markerHTML(m);
     const content = el.firstElementChild;
@@ -956,7 +978,7 @@ function toggleGuide(id, openOnly = false) {
 }
 
 /* ---------------- 항공편 ---------------- */
-const AIRPORT = { ICN: { name: '인천', tz: 'Asia/Seoul' }, SFO: { name: '샌프란시스코', tz: 'America/Los_Angeles' } };
+const AIRPORT = { ICN: { name: '인천', tz: 'Asia/Seoul', lat: 37.4602, lng: 126.4407 }, SFO: { name: '샌프란시스코', tz: 'America/Los_Angeles', lat: 37.6213, lng: -122.379 } };
 function fmtAt(iso, tz) {
   const dt = new Date(iso);
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(dt).map((x) => [x.type, x.value]));
@@ -975,6 +997,7 @@ function flightHTML(f) {
       <div><span class="ap">${esc(B.name)} ${esc(f.to)}</span><span class="num">${fmtAt(f.arrive, B.tz)}${f.arriveEstimated ? ' <em>추정</em>' : ''}</span><small>${other(f.arrive, B.tz)}</small></div>
     </div>
     ${f.note ? `<p class="hint">${esc(f.note)}</p>` : ''}
+    ${AIRPORT[f.from]?.lat != null && AIRPORT[f.to]?.lat != null ? `<div class="row"><button type="button" class="btn-ghost sm" data-flight-map="${state.trip.flights.indexOf(f)}">항로를 지도에서 보기</button></div>` : ''}
   </section>`;
 }
 const flightsOfDay = (day) => (state.trip.flights || []).filter((f) => f.day === day.day);
@@ -1140,9 +1163,39 @@ function updateSummary() {
   $('#summaryNote').innerHTML = notes.join('');
 }
 
+/* ---------------- 항공 항로를 지도에 그린다(대권 항로, 날짜변경선은 연속으로 펼쳐 그림) ---------------- */
+function flightGeo(f) {
+  const A = AIRPORT[f.from], B = AIRPORT[f.to]; if (A?.lat == null || B?.lat == null) return null;
+  const r = Math.PI / 180, p1 = A.lat * r, l1 = A.lng * r, p2 = B.lat * r, l2 = B.lng * r;
+  const d = 2 * Math.asin(Math.sqrt(Math.sin((p2 - p1) / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin((l2 - l1) / 2) ** 2));
+  const pts = [];
+  for (let i = 0; i <= 64; i++) {
+    const t = i / 64, a = Math.sin((1 - t) * d) / Math.sin(d), b = Math.sin(t * d) / Math.sin(d);
+    const x = a * Math.cos(p1) * Math.cos(l1) + b * Math.cos(p2) * Math.cos(l2), y = a * Math.cos(p1) * Math.sin(l1) + b * Math.cos(p2) * Math.sin(l2), z = a * Math.sin(p1) + b * Math.sin(p2);
+    let lng = Math.atan2(y, x) / r; const prev = pts.length ? pts[pts.length - 1][1] : lng;
+    while (lng - prev > 180) lng -= 360; while (lng - prev < -180) lng += 360; // 경도를 끊김 없이 이어 붙임
+    pts.push([Math.atan2(z, Math.hypot(x, y)) / r, lng]);
+  }
+  const wrap = (lng) => ((((lng + 180) % 360) + 360) % 360) - 180;
+  return { A, B, pts, wrapped: pts.map(([la, lo]) => [la, wrap(lo)]), km: Math.round(d * 6371), mid: pts[32] };
+}
+function showFlightMap(i) {
+  const f = state.trip.flights?.[i], v = state.view; const g = f && flightGeo(f); if (!g || !v?.showFlight) return;
+  if (state.mapHits?.length) closeMapSearch();
+  v.clear(); v.showFlight(g, f);
+  state.flightMap = true; $('#btnFlightBack').hidden = false; $('#mapSearch').hidden = true;
+  $('#mapWrap').scrollIntoView({ block: 'nearest', behavior: SMOOTH() });
+}
+function endFlightMap() {
+  if (!state.flightMap) return;
+  state.flightMap = false; $('#btnFlightBack').hidden = true; $('#mapSearch').hidden = false;
+}
+const flightPopup = (f, g) => `<b>${esc(f.dir)} ${esc(f.airline || '')} ${esc(f.flightNo || '편명 미확인')}</b><br>${esc(g.A.name)} ${esc(f.from)} → ${esc(g.B.name)} ${esc(f.to)}<br>약 ${g.km.toLocaleString()}km · 비행 ${fmtDur((new Date(f.arrive) - new Date(f.depart)) / 1000)}`;
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-flight-map]'); if (b) showFlightMap(+b.dataset.flightMap); });
+
 function drawDayOnMap(day, labels) {
   const v = state.view; if (!v) return;
-  v.clear();
+  endFlightMap(); v.clear();
   const groups = new Map();
   day.stops.forEach((s, idx) => {
     const c = coordOf(s.place); if (!c) return;
@@ -2041,6 +2094,7 @@ function addHitToDay(k) {
 }
 function bindMapSearch() {
   const btn = $('#btnMapSearch'), form = $('#mapSearchForm'), q = $('#mapSearchQ');
+  $('#btnFlightBack').addEventListener('click', () => { endFlightMap(); rerender(); });
   btn.addEventListener('click', () => { btn.hidden = true; form.hidden = false; btn.setAttribute('aria-expanded', 'true'); q.focus(); });
   $('#mapSearchClose').addEventListener('click', () => closeMapSearch());
   form.addEventListener('submit', (e) => { e.preventDefault(); runMapSearch(q.value); });
@@ -2128,7 +2182,7 @@ function renderOverview() {
   updateLodgingNums();
   // 지도: 모든 날의 장소(번호 = 일차)와 동선
   const v = state.view;
-  v?.clear();
+  endFlightMap(); v?.clear();
   const groups = new Map();
   days.forEach((d) => d.stops.forEach((st) => {
     const c = coordOf(st.place); if (!c) return;
