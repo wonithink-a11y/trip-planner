@@ -119,9 +119,13 @@ function renderUsage() {
   };
   const groups = G_API_ORDER.map((api) => {
     const keys = Object.keys(G_SKU).filter((k) => G_SKU[k].api === api);
-    let extra = '';
-    if (api === 'Places') { const sum = keys.reduce((a, k) => a + (u.sku[k] || 0), 0), rest = (u.places || 0) - sum; if (rest > 0) extra = `<p class="hint">SKU를 나누기 전에 센 호출 ${rest}회는 위에 포함되지 않아요.</p>`; }
-    return `<div class="u-group"><h4>${esc(api)}</h4>${keys.map(row).join('')}${extra}</div>`;
+    const sum = keys.reduce((a, k) => a + (cnt[k] || 0), 0);
+    let total = sum, extra = '';
+    if (api === 'Places') {
+      const rest = Math.max(0, (u.places || 0) - sum); total = sum + rest;
+      if (rest > 0) extra = `<div class="u-row"><div class="u-top"><span>SKU 구분 전에 센 호출(어느 SKU인지 모름)</span><b class="num">${rest.toLocaleString()}회</b></div></div>`;
+    }
+    return `<div class="u-group"><h4>${esc(api)} <span class="u-total num">이번 달 합계 ${total.toLocaleString()}회</span></h4>${keys.map(row).join('')}${extra}</div>`;
   }).join('');
   el.innerHTML = `<p class="hint">${esc(u.month)} · 이 기기 기준 · 무료 한도는 SKU마다 매달 따로 적용돼요(한도 안이면 무료)</p>${groups}`;
   const c = u.console, cmp = $('#usageCmp'); if (!cmp) return;
