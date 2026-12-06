@@ -40,6 +40,7 @@
     "sfmoma": {"name": "SFMOMA", "query": "San Francisco Museum of Modern Art", "feeUSD": 30, "area": "SF 소마", "stay": 120},
     "explo": {"name": "익스플로라토리움", "query": "Exploratorium, Pier 15, San Francisco", "feeUSD": null, "area": "SF 엠바카데로", "stay": 180},
     "presidio": {"name": "프레시디오", "query": "Presidio Visitor Center, San Francisco", "feeUSD": 0, "area": "SF 프레시디오·금문교", "stay": 45},
+    "costco": {"name": "코스트코 샌프란시스코", "query": "Costco, 450 10th St, San Francisco", "area": "SF 소마", "stay": 60},
     "sausalito": {"name": "소살리토 페리 선착장", "query": "Sausalito Ferry Terminal", "area": "소살리토", "stay": 150},
     "embBart": {"name": "Embarcadero BART역", "query": "Embarcadero BART Station, San Francisco", "area": "SF 엠바카데로", "stay": 10},
     "boudin": {"name": "부댕 베이커리(사워도우 빵)", "query": "Boudin Bakery, 160 Jefferson St, San Francisco", "area": "SF 피셔맨스 워프", "stay": 60},
@@ -174,7 +175,7 @@
     "Caltrain 공휴일(2/15) 시간표",
     "케이블카 요금·1일 교통권",
     "과학아카데미 2/18(목) 개관 시각, SFMOMA 개관 시각, 재패니즈 티 가든 요금",
-    "소살리토 페리 시간표",
+    "코스트코 영업시간·회원증, 숙소 냉장고·전자레인지, 숙소 조식 포함 여부(Handlery·Zephyr는 조식 표기 없음)",
     "요금·운영시간 출발 전 재확인(2026년 조회값)",
     "우천 대비(2월 SFO 최고 16℃ / 최저 9℃)"
   ],
@@ -210,7 +211,9 @@
       {"place": "hotelSJ", "time": null, "mode": "uber", "stay": 15, "note": "짐 찾기. 걸으면 22분이라 우버"},
       {"place": "diridon", "time": null, "mode": "walk", "note": "걸어서 7분. Caltrain 공휴일 시간표 확인"},
       {"place": "caltrainSF", "time": null, "mode": "transit", "note": "Caltrain", "transitModes": ["RAIL"]},
-      {"place": "hotelSF", "time": null, "mode": "uber", "stay": 90, "note": "짐 때문에 우버. 체크인 후 휴식"},
+      {"place": "hotelSF", "time": null, "mode": "uber", "stay": 60, "note": "짐 때문에 우버. 체크인 후 짧게 휴식"},
+      {"place": "costco", "time": null, "mode": "uber", "note": "아침거리 장보기(회원증·신분증). 영업시간·공휴일 운영 확인. 호텔에 냉장고·전자레인지 있는지 확인"},
+      {"place": "hotelSF", "time": null, "mode": "uber", "stay": 20, "note": "장본 것 두고 가기"},
       {"place": "unionsq", "time": null, "mode": "walk", "note": "저녁 산책·식사"},
       {"place": "hotelSF", "time": null, "mode": "walk"}
     ] },
@@ -238,12 +241,11 @@
       {"place": "chinatown", "time": null, "mode": "walk", "note": "예르바 부에나 가든은 SFMOMA 바로 앞이라 시간 되면 잠깐"},
       {"place": "hotelSF", "time": null, "mode": "walk"}
     ] },
-    {"day": 7, "date": "2027-02-19", "title": "팰리스·금문교·소살리토", "stops": [
+    {"day": 7, "date": "2027-02-19", "title": "팰리스·금문교·페리빌딩", "stops": [
       {"place": "hotelSF", "time": "09:30", "mode": null},
       {"place": "palace", "time": null, "mode": "uber"},
       {"place": "ggb", "time": null, "mode": "uber", "note": "다리 위를 조금 걸어보기. 크리시 필드는 걸어서 30분이라 후보로 뺌"},
-      {"place": "sausalito", "time": null, "mode": "uber", "note": "점심·산책"},
-      {"place": "ferry", "time": null, "mode": "transit", "stay": 15, "note": "페리 시간표 확인", "transitModes": ["FERRY"]},
+      {"place": "ferry", "time": null, "mode": "uber", "stay": 60, "note": "점심(푸드 마켓)·바닷가 산책. 소살리토 페리는 후보로 뺌"},
       {"place": "hotelSF", "time": null, "mode": "transit"}
     ] },
     {"day": 8, "date": "2027-02-20", "title": "출국", "stops": [
