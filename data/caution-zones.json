@@ -1,0 +1,62 @@
+{
+  "note": "대략적인 범위입니다(정확한 경계 아님). 블로그·여행 안내 기준이고 시간대·블록마다 크게 다릅니다. 공식 범죄 통계가 아닙니다.",
+  "zones": [
+    {
+      "id": "tenderloin",
+      "name": "텐더로인",
+      "color": "#d9480f",
+      "why": "여행 안내서가 공통으로 꼽는 주의 구역. 대략 Market·Van Ness·Geary·Taylor 사이. 가장자리(Jones 동쪽, Sutter 북쪽)는 덜하다는 안내도 있음",
+      "polygon": [
+        [
+          37.7869,
+          -122.4113
+        ],
+        [
+          37.7857,
+          -122.4214
+        ],
+        [
+          37.7752,
+          -122.4192
+        ],
+        [
+          37.7821,
+          -122.4108
+        ]
+      ]
+    },
+    {
+      "id": "mid-market",
+      "name": "마켓 6~10번가·6번가 주변",
+      "color": "#c92a2a",
+      "why": "Market St 6~10번가 구간과 SoMa 6번가 주변은 피하라는 안내가 많음. 파월~페리빌딩 구간 Market St는 비교적 괜찮다는 안내",
+      "polygon": [
+        [
+          37.7826,
+          -122.4096
+        ],
+        [
+          37.7768,
+          -122.418
+        ],
+        [
+          37.7742,
+          -122.416
+        ],
+        [
+          37.7745,
+          -122.406
+        ],
+        [
+          37.779,
+          -122.404
+        ]
+      ]
+    }
+  ],
+  "sources": [
+    "https://www.smartertravel.com/areas-avoid-san-francisco-warnings-dangers/",
+    "https://en.wikivoyage.org/wiki/San_Francisco/Civic_Center-Tenderloin",
+    "https://www.fodors.com/world/north-america/usa/california/san-francisco/neighborhoods/soma-and-civic-center/tenderloin"
+  ]
+}

@@ -10,7 +10,7 @@ const LS = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* 저장 불가 환경 */ } },
   del(k) { try { localStorage.removeItem(k); } catch { /* noop */ } },
 };
-const KEY = { wx: 'tp.weather.v1', checks: 'tp.checks.v1', transit: 'tp.transitRoutes.v1', settings: 'tp.settings.v1', fares: 'tp.fares.v1', osm: 'tp.osmRoutes.v1', gplaces: 'tp.gPlaces.v1', day: 'tp.day.v1', mapBig: 'tp.mapBig.v1', nearby: 'tp.nearby.v1', minRating: 'tp.minRating.v1', gUsage: 'tp.gUsage.v1', edits: 'tp.edits.v1', lodging: 'tp.lodging.v1', quotes: 'tp.lodgingQuotes.v1', fx: 'tp.fx.v1', customLodging: 'tp.customLodging.v1', resv: 'tp.resv.v1', dom: 'tp.domestic.v1' };
+const KEY = { wx: 'tp.weather.v1', checks: 'tp.checks.v1', transit: 'tp.transitRoutes.v1', settings: 'tp.settings.v1', fares: 'tp.fares.v1', osm: 'tp.osmRoutes.v1', gplaces: 'tp.gPlaces.v1', day: 'tp.day.v1', mapBig: 'tp.mapBig.v1', nearby: 'tp.nearby.v1', minRating: 'tp.minRating.v1', gUsage: 'tp.gUsage.v1', edits: 'tp.edits.v1', lodging: 'tp.lodging.v1', quotes: 'tp.lodgingQuotes.v1', fx: 'tp.fx.v1', customLodging: 'tp.customLodging.v1', resv: 'tp.resv.v1', dom: 'tp.domestic.v1', zones: 'tp.zones.v1' };
 const DEFAULT_SETTINGS = { people: 3, engine: 'auto', apiKey: '', currency: 'USD', fxManual: null, uber: { base: 3, mile: 2, min: 0.4, floor: 10 } };
 const GPLACE_COORD_TTL = 30 * 864e5; // Google 좌표는 30일까지만 보관 (Place ID는 무기한 허용)
 
@@ -554,6 +554,10 @@ class LeafletView {
     this.segLayers = new Map(); this.markerById = new Map(); this.items = new Map();
     this.map.on('zoomend', () => this.relayout());
   }
+  setZones(list) {
+    this.zoneLayer ||= L.layerGroup().addTo(this.map); this.zoneLayer.clearLayers();
+    list.forEach((z) => L.polygon(z.polygon, { color: z.color, weight: 1.5, dashArray: '5 5', fillColor: z.color, fillOpacity: 0.16 }).addTo(this.zoneLayer).bindPopup(zoneInfo(z)));
+  }
   clear() { this.lines.clearLayers(); this.pins.clearLayers(); this.segLayers.clear(); this.markerById.clear(); this.items.clear(); }
   removeMarker(id) { const mk = this.markerById.get(id); if (mk) { this.pins.removeLayer(mk); this.markerById.delete(id); this.items.delete(id); } }
   relayout() {
@@ -640,6 +644,11 @@ class GoogleView {
     this.addMarker({ id: 'fl-m', lat: mla, lng: mlo, label: '✈', cat: 'transit', small: true, title: f.flightNo || '항공편', popup: pop });
     this.fit(g.wrapped);
   }
+  setZones(list) {
+    (this.zonePolys || []).forEach((p) => p.setMap(null));
+    this.zonePolys = list.map((z) => { const p = new google.maps.Polygon({ paths: z.polygon.map(([lat, lng]) => ({ lat, lng })), strokeColor: z.color, strokeWeight: 1.5, strokeOpacity: 0.9, fillColor: z.color, fillOpacity: 0.16, map: this.map, zIndex: 1 });
+      p.addListener('click', (e) => { this.info.setContent(zoneInfo(z)); this.info.setPosition(e.latLng); this.info.open({ map: this.map }); }); return p; });
+  }
   removeMarker(id) { const r = this.markers.get(id); if (r) { r.mk.map = null; this.markers.delete(id); } }
   relayout() {
     const pos = spreadLayout([...this.markers.entries()].map(([id, r]) => ({ id, lat: r.m.lat, lng: r.m.lng })), this.map.getZoom() || 10);
@@ -699,9 +708,35 @@ function renderTabs() {
     return `<button class="tab" role="tab" id="tab${idx}" aria-selected="${idx === state.dayIdx}" aria-controls="day" data-idx="${idx}"><b>${d.day}일차</b><span>${p.m}/${p.d} ${p.wd}</span></button>`;
   }).join('');
 }
+/* ---------------- 주의 구역: 대략적인 범위를 지도에 겹쳐 그리고, 도보 경로가 지나면 알린다 ---------------- */
+state.zones = [];
+const zonesOn = () => LS.get(KEY.zones, true) !== false;
+function inPoly(lat, lng, poly) {
+  let c = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [yi, xi] = poly[i], [yj, xj] = poly[j];
+    if ((xi > lng) !== (xj > lng) && lat < ((yj - yi) * (lng - xi)) / (xj - xi) + yi) c = !c;
+  }
+  return c;
+}
+function zonePathHits(path) {
+  const hit = new Set();
+  for (const z of state.zones) for (const [la, lo] of path) if (inPoly(la, lo, z.polygon)) { hit.add(z.name); break; }
+  return [...hit];
+}
+function segZoneNames(seg) {
+  if (!state.zones.length || seg.status !== 'ok') return [];
+  const paths = [];
+  if (seg.mode.routeMode === 'WALK' && seg.path) paths.push(seg.path);
+  (seg.pieces || []).forEach((p) => { if (p.walk && p.path) paths.push(p.path); });
+  return [...new Set(paths.flatMap(zonePathHits))];
+}
+const zoneInfo = (z) => `<b>${esc(z.name)}</b><br>${esc(z.why)}<br><span class="muted">대략적인 범위예요. 특히 밤에는 이 구역 밖 길로 돌아가는 걸 권해요.</span>`;
+function applyZones() { state.view?.setZones?.(zonesOn() ? state.zones : []); }
 function renderLegend() {
   $('#legend').innerHTML = Object.values(state.trip.modes).map((m) => `<span><i style="border-color:${m.color}" class="${m.dashed ? 'dash' : ''}"></i>${esc(m.label)}</span>`).join('')
-    + Object.values(CAT).map((c) => `<span><b class="dot" style="background:${c.color}"></b>${esc(c.label)}</span>`).join('');
+    + Object.values(CAT).map((c) => `<span><b class="dot" style="background:${c.color}"></b>${esc(c.label)}</span>`).join('')
+    + (state.zones.length ? `<button type="button" class="zone-toggle" data-zones-toggle aria-pressed="${zonesOn()}"><b class="dot zone"></b>주의 구역 ${zonesOn() ? '켬' : '끔'}</button>` : '');
 }
 function feeText(p) {
   if (!('feeUSD' in p)) return '';
@@ -918,6 +953,7 @@ function segHTML(seg) {
     <div class="seg-card" data-seg-card="${seg.i}">
       <div class="seg-top"><span class="mode">${esc(seg.mode.label)}</span>${stat}${extra}</div>${lines}
       <div class="seg-row">${fareUI}<a class="quiet-link dir" href="${mapsDirURL(seg)}" target="_blank" rel="noopener">${icon('nav', 13)}길찾기</a></div>
+      ${segZoneNames(seg).length ? `<div class="zone-warn">⚠ 걸어서 주의 구역(${segZoneNames(seg).map(esc).join(', ')})을 지나요. 대략적인 범위예요.</div>` : ''}
       ${viaHTML(seg)}
     </div></li>`;
 }
@@ -1225,11 +1261,11 @@ function endFlightMap() {
   state.flightMap = false; $('#btnFlightBack').hidden = true; $('#mapSearch').hidden = false;
 }
 const flightPopup = (f, g) => `<b>${esc(f.dir)} ${esc(f.airline || '')} ${esc(f.flightNo || '편명 미확인')}</b><br>${esc(g.A.name)} ${esc(f.from)} → ${esc(g.B.name)} ${esc(f.to)}<br>약 ${g.km.toLocaleString()}km · 비행 ${fmtDur((new Date(f.arrive) - new Date(f.depart)) / 1000)}`;
-document.addEventListener('click', (e) => { const b = e.target.closest('[data-flight-map]'); if (b) showFlightMap(+b.dataset.flightMap); });
+document.addEventListener('click', (e) => { if (e.target.closest('[data-zones-toggle]')) { LS.set(KEY.zones, !zonesOn()); renderLegend(); applyZones(); return; } const b = e.target.closest('[data-flight-map]'); if (b) showFlightMap(+b.dataset.flightMap); });
 
 function drawDayOnMap(day, labels) {
   const v = state.view; if (!v) return;
-  endFlightMap(); v.clear();
+  endFlightMap(); v.clear(); applyZones();
   const groups = new Map();
   day.stops.forEach((s, idx) => {
     const c = coordOf(s.place); if (!c) return;
@@ -2216,7 +2252,7 @@ function renderOverview() {
   updateLodgingNums();
   // 지도: 모든 날의 장소(번호 = 일차)와 동선
   const v = state.view;
-  endFlightMap(); v?.clear();
+  endFlightMap(); v?.clear(); applyZones();
   const groups = new Map();
   days.forEach((d) => d.stops.forEach((st) => {
     const c = coordOf(st.place); if (!c) return;
@@ -2539,12 +2575,14 @@ function dayFromHash() {
 /* ---------------- 시작 ---------------- */
 async function main() {
   try {
-    const [trip, geo, pre, nb] = await Promise.all([
+    const [trip, geo, pre, nb, zn] = await Promise.all([
       fetch('trip.json', { cache: 'no-cache' }).then((r) => { if (!r.ok) throw new Error('trip.json'); return r.json(); }),
       fetch('data/places-geo.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : {})).catch(() => ({})),
       fetch('data/routes-osm.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : {})).catch(() => ({})),
       fetch('data/nearby.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : {})).catch(() => ({})),
+      fetch('data/caution-zones.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : {})).catch(() => ({})),
     ]);
+    state.zones = zn.zones || []; state.zoneNote = zn.note || '';
     state.trip = trip; state.geo = geo; state.osmPre = pre; state.nearby = nb.items || [];
     loadEdits();
   } catch (e) {

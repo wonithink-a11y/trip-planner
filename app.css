@@ -465,3 +465,8 @@ input:not([type="checkbox"]):not([type="radio"]), select { border-color: var(--l
 .dom select, .dom input { font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--line-2); border-radius: 8px; padding: 8px 10px; min-width: 0; }
 .dom-calc { margin: 0; color: var(--text-2); }
 .dom .links { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+
+.map-legend .zone-toggle { display: inline-flex; align-items: center; gap: 4px; font: inherit; color: inherit; background: none; border: 1px solid rgba(0, 0, 0, 0.25); border-radius: 999px; padding: 0 8px; cursor: pointer; }
+.map-legend .zone-toggle[aria-pressed="false"] { opacity: 0.6; }
+.map-legend .dot.zone { background: rgba(217, 72, 15, 0.35); border-color: #d9480f; border-radius: 3px; }
+.zone-warn { margin-top: 6px; font-size: 12px; color: var(--caution, #b45309); }
