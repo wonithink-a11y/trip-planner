@@ -154,6 +154,14 @@ a { color: inherit; }
 .marker.sm.wide { width: auto; min-width: 22px; padding: 0 4px; border-radius: 11px; }
 .marker.sm.hotel { border-radius: 6px; }
 .marker.sm .ic { width: 12px; height: 12px; }
+.marker.cat { --st-fill: var(--cat); --st-ink: #fff; }
+.marker.cat.hotel { background: var(--cat); color: #fff; border-color: #fff; }
+.map .marker.cat { box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35), 0 1px 3px rgba(0, 0, 0, 0.25); }
+.map-legend .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.3); }
+/* Google 정보창: 머리글 여백 제거, 안쪽 여백 줄임 */
+.gm-style .gm-style-iw-ch { padding-top: 0 !important; min-height: 0 !important; }
+.gm-style .gm-style-iw-c { padding: 10px 14px !important; }
+.gm-style .gm-style-iw-d { overflow: auto !important; }
 .map .marker { --st-fill: #ffffff; --st-ink: #171717; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25); }
 
 .seg { display: grid; grid-template-columns: 28px 1fr; gap: 12px; padding: 0; }
@@ -410,7 +418,9 @@ input:not([type="checkbox"]):not([type="radio"]), select { border-color: var(--l
 .lodging-pick select { flex: 1 1 auto; min-width: 0; }
 
 /* 주변 마트·쇼핑 */
+.map .marker.cat { --st-fill: var(--cat); --st-ink: #fff; }
 .map .marker.near { --st-fill: #f1f3f4; --st-ink: #5f6368; border-style: dashed; font-size: 10px; }
+.map .marker.near.cat { --st-fill: #fff; --st-ink: var(--cat); border-color: var(--cat); color: var(--cat); border-style: dashed; }
 .nearby { margin: 16px 0 8px; padding: 12px 14px; border: 1px solid var(--line, #e3e3e3); border-radius: 12px; }
 .nearby-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .nearby h3 { margin: 0; font-size: 14px; }

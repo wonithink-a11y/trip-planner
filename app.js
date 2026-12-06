@@ -473,7 +473,18 @@ const ICON = {
 const icon = (name, size = 16, sw = 1.5) => `<svg class="ic" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[name]}</svg>`;
 const BED = icon('bed', 14, 2);
 // 서명: 노선도식 역 표시. 방문지는 흰 원 + 진한 테두리 + 번호, 숙소는 둥근 사각 '종점'
-function markerHTML(m) { return `<div class="marker${m.hotel ? ' hotel' : ''}${m.label.length > 2 ? ' wide' : ''}${m.small ? ' sm' : ''}${m.near ? ' near' : ''}">${m.hotel ? BED : esc(m.label)}</div>`; }
+/* 장소 종류별 색: 지도 핀·목록 번호·범례에 같은 색을 쓴다 */
+const CAT = { hotel: { label: '숙소', color: '#4f46e5' }, food: { label: '식당', color: '#d9480f' }, sight: { label: '관광지', color: '#0b7285' }, shop: { label: '쇼핑·마트', color: '#c2255c' }, transit: { label: '교통', color: '#1c7ed6' } };
+const NEAR_CAT = { food: 'food', mart: 'shop', wholesale: 'shop', clothes: 'shop', outlet: 'shop' };
+function catOf(id) {
+  const pl = state.trip.places[id] || {};
+  if (pl.cat && CAT[pl.cat]) return pl.cat;
+  if (pl.type === 'hotel') return 'hotel';
+  if (pl.food) return 'food';
+  if (pl.area === '공항' || /역$|Caltrain|BART|선착장|승차장|공항/.test(pl.name || '')) return 'transit';
+  return 'sight';
+}
+function markerHTML(m) { const c = CAT[m.cat]; return `<div class="marker${c ? ' cat' : ''}${m.hotel ? ' hotel' : ''}${m.label.length > 2 ? ' wide' : ''}${m.small ? ' sm' : ''}${m.near ? ' near' : ''}"${c ? ` style="--cat:${c.color}"` : ''}>${m.hotel ? BED : esc(m.label)}</div>`; }
 // 이동수단 색이 아주 어두우면(우버 검정) 다크 화면의 목록에서는 밝은 회색으로 보이게 표시
 function modeAttrs(mode) {
   const c = String(mode.color || '#888').replace('#', '');
@@ -599,7 +610,8 @@ class GoogleView {
     const { AdvancedMarkerElement } = await google.maps.importLibrary('marker');
     this.AME = AdvancedMarkerElement;
     this.map = new GMap(el, { center: { lat: 37.6, lng: -122.2 }, zoom: 9, mapId: 'DEMO_MAP_ID', disableDefaultUI: true, zoomControl: true, zoomControlOptions: { position: google.maps.ControlPosition?.RIGHT_TOP }, gestureHandling: 'greedy', clickableIcons: false });
-    this.info = new google.maps.InfoWindow();
+    this.info = new google.maps.InfoWindow({ headerDisabled: true, maxWidth: 260 }); // 위쪽 빈 머리글 영역을 없앤다
+    this.map.addListener('click', () => this.info.close()); // 머리글(닫기 버튼)이 없으니 지도를 누르면 닫힌다
     this.segLayers = new Map(); this.markers = new Map();
     this.map.addListener('zoom_changed', () => this.relayout());
     return this;
@@ -663,7 +675,8 @@ function renderTabs() {
   }).join('');
 }
 function renderLegend() {
-  $('#legend').innerHTML = Object.values(state.trip.modes).map((m) => `<span><i style="border-color:${m.color}" class="${m.dashed ? 'dash' : ''}"></i>${esc(m.label)}</span>`).join('');
+  $('#legend').innerHTML = Object.values(state.trip.modes).map((m) => `<span><i style="border-color:${m.color}" class="${m.dashed ? 'dash' : ''}"></i>${esc(m.label)}</span>`).join('')
+    + Object.values(CAT).map((c) => `<span><b class="dot" style="background:${c.color}"></b>${esc(c.label)}</span>`).join('');
 }
 function feeText(p) {
   if (!('feeUSD' in p)) return '';
@@ -776,7 +789,7 @@ function renderDay() {
     const pl = placeOf(s.place);
     const hotel = pl.type === 'hotel';
     items.push(`<li class="stop${ed ? ' editing' : ''}" data-place="${esc(s.place)}" data-stop="${idx}">
-      <span class="marker${hotel ? ' hotel' : ''}">${hotel ? BED : labels[idx]}</span>
+      <span class="marker cat${hotel ? ' hotel' : ''}" style="--cat:${CAT[catOf(s.place)].color}">${hotel ? BED : labels[idx]}</span>
       <div class="stop-body"><div class="name">${esc(pl.name)}</div>
         <div class="meta">${stopMetaHTML(pl)}</div>
         ${foodHTML(s.place, pl)}
@@ -1132,7 +1145,7 @@ function drawDayOnMap(day, labels) {
   day.stops.forEach((s, idx) => {
     const c = coordOf(s.place); if (!c) return;
     const pl = placeOf(s.place);
-    const g = groups.get(s.place) || { id: s.place, lat: c.lat, lng: c.lng, hotel: pl.type === 'hotel', labels: [], title: pl.name, times: [] };
+    const g = groups.get(s.place) || { id: s.place, lat: c.lat, lng: c.lng, hotel: pl.type === 'hotel', cat: catOf(s.place), labels: [], title: pl.name, times: [] };
     if (labels[idx]) g.labels.push(labels[idx]);
     if (s.time) g.times.push(s.time);
     groups.set(s.place, g);
@@ -1147,7 +1160,7 @@ function drawDayOnMap(day, labels) {
   });
   state.dayPoints = pts;
   v.fit(pts);
-  if (state.showNearby !== false) nearbyOf(day).forEach((n) => v.addMarker({ id: `near-${n.id}`, lat: n.lat, lng: n.lng, label: NEAR_ICON[n.cat] || '·', small: true, near: true, title: n.name,
+  if (state.showNearby !== false) nearbyOf(day).forEach((n) => v.addMarker({ id: `near-${n.id}`, lat: n.lat, lng: n.lng, label: NEAR_ICON[n.cat] || '·', small: true, near: true, cat: NEAR_CAT[n.cat], title: n.name,
     popup: `<b>${esc(n.name)}</b><br>${NEAR_LABEL[n.cat] || ''} · ${nearDist(n)}${nearRating(n)}${n.note ? `<br><span class="pop-see">${esc(n.note)}</span>` : ''}<br><a href="${mapsSearchURL(n)}" target="_blank" rel="noopener">Google 지도</a> · <a href="#" data-near-add="${esc(n.id)}">일정에 넣기</a>` }));
 }
 
@@ -1181,7 +1194,7 @@ function addNearToDay(id, posArg) {
   let pid = Object.keys(state.edits.places).find((x) => { const p = state.edits.places[x]; return p.lat === lat && p.lng === lng; });
   if (!pid) {
     pid = `u${Date.now().toString(36)}`;
-    const p = { name: n.name, query: n.query || n.name, lat, lng, custom: true, area: NEAR_LABEL[n.cat] || '주변', stay: n.cat === 'food' ? 60 : 45 };
+    const p = { name: n.name, query: n.query || n.name, lat, lng, custom: true, cat: NEAR_CAT[n.cat] || 'shop', area: NEAR_LABEL[n.cat] || '주변', stay: n.cat === 'food' ? 60 : 45 };
     if (n.cat === 'food') p.food = { meal: null, cuisine: '', dishes: [], rating: null, priceLevel: null, note: n.note || '' };
     state.edits.places[pid] = p; state.trip.places[pid] = p; saveEdits();
   }
@@ -2051,7 +2064,7 @@ function renderOverview() {
   days.forEach((d) => d.stops.forEach((st) => {
     const c = coordOf(st.place); if (!c) return;
     const pl = placeOf(st.place);
-    const g = groups.get(st.place) || { id: st.place, lat: c.lat, lng: c.lng, hotel: pl.type === 'hotel', days: new Set(), title: pl.name, small: true };
+    const g = groups.get(st.place) || { id: st.place, lat: c.lat, lng: c.lng, hotel: pl.type === 'hotel', cat: catOf(st.place), days: new Set(), title: pl.name, small: true };
     g.days.add(d.day); groups.set(st.place, g);
   }));
   const pts = [];
