@@ -25,7 +25,7 @@ const state = {
   dayIdx: 0, engine: 'osm', view: null, segs: [], token: 0,
   gRouteMem: new Map(), gPlaceCoords: {},
   baseDays: {}, edits: { days: {}, places: {} }, editing: false,
-  defaultDays: [], dayOrder: LS.get(KEY.dayOrder, {}), dayOrderOff: false, lodgingSel: LS.get(KEY.lodging, {}), quotes: LS.get(KEY.quotes, {}), optUber: {},
+  defaultDays: [], dayOrder: LS.get(KEY.dayOrder, {}), dayOrderOff: false, swapSel: null, lodgingSel: LS.get(KEY.lodging, {}), quotes: LS.get(KEY.quotes, {}), optUber: {},
 };
 const saveSettings = () => LS.set(KEY.settings, state.settings);
 
@@ -940,8 +940,9 @@ async function gLoadFood(day) {
     }
   } catch (e) { console.warn('식당 정보 실패', e); }
 }
-function stopMetaHTML(pl) {
-  return `${feeText(pl)}<a class="quiet-link" href="${mapsSearchURL(pl)}" target="_blank" rel="noopener">지도${icon('ext', 12)}</a>`;
+function stopMetaHTML(pl, id, day) {
+  const cl = id && pl.type !== 'hotel' ? closedHTML(id, day) : '';
+  return `${feeText(pl)}${cl}<a class="quiet-link" href="${mapsSearchURL(pl)}" target="_blank" rel="noopener">지도${icon('ext', 12)}</a>`;
 }
 const isCaution = (note) => /확인|휴관|주의/.test(note || ''); // 진짜 확인이 필요한 메모만 경고색
 function mapsSearchURL(p) { return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.query)}`; }
@@ -979,7 +980,7 @@ function renderDay() {
     items.push(`<li class="stop${ed ? ' editing' : ''}" data-place="${esc(s.place)}" data-stop="${idx}">
       <span class="marker cat${hotel ? ' hotel' : ''}" style="--cat:${CAT[catOf(s.place)].color}">${hotel ? BED : labels[idx]}</span>
       <div class="stop-body"><div class="name">${esc(pl.name)}</div>
-        <div class="meta">${stopMetaHTML(pl)}</div>
+        <div class="meta">${stopMetaHTML(pl, s.place, day)}</div>
         ${foodHTML(s.place, pl)}
         ${s.note ? `<div class="note${isCaution(s.note) ? ' caution' : ''}">${esc(s.note)}</div>` : ''}
         ${day.stops.findIndex((x) => x.place === s.place) === idx ? incStopHTML(s.place) : ''}
@@ -1287,6 +1288,21 @@ function hoursFromGoogle(roh) {
   return out;
 }
 const hoursOf = (id) => normHours(state.trip.places[id]?.hours) || state.gHours[id] || null;
+/** 휴무 요일(확인된 값만): 운영시간에 빈 배열인 요일 */
+function closedWds(id) { const h = hoursOf(id); if (!h) return []; return [0, 1, 2, 3, 4, 5, 6].filter((d) => Array.isArray(h[d]) && !h[d].length); }
+const wdOf = (iso) => new Date(`${iso}T12:00:00Z`).getUTCDay();
+/** 그날(date) 휴무인 장소 id 목록 */
+function closedOnDate(stops, iso) { const wd = wdOf(iso); return [...new Set(stops.map((s) => s.place))].filter((id) => placeOf(id).type !== 'hotel' && closedWds(id).includes(wd)); }
+/** 장소 줄의 휴무 표시: 휴무 요일, 그날이 휴무면 경고. 확인 못 한 정보는 trip.json hoursNote로(미확인 표시) */
+function closedHTML(id, day) {
+  const h = hoursOf(id), pl = placeOf(id), cw = closedWds(id), bits = [];
+  if (cw.length) {
+    const hit = day?.date && cw.includes(wdOf(day.date));
+    bits.push(`<span class="closed${hit ? ' hit' : ''}">${hit ? '이날 휴무 · ' : ''}${cw.map((d) => WD[d]).join('·')}요일 휴무</span>`);
+  } else if (h && [0, 1, 2, 3, 4, 5, 6].every((d) => h[d]?.length)) bits.push('<span class="closed open">휴무일 없음</span>');
+  if (pl.hoursNote) bits.push(`<span class="closed unk" title="${esc(pl.hoursNote)}">${esc(pl.hoursNote)}</span>`);
+  return bits.join('');
+}
 function hoursSource(id) { return normHours(state.trip.places[id]?.hours) ? '입력한 운영시간' : 'Google 운영시간'; }
 function dayIntervals(hours, wd) {
   const today = hours[wd] || [], prev = (hours[(wd + 6) % 7] || []).filter(([, c]) => c > 1440).map(([, c]) => [0, c - 1440]);
@@ -1823,21 +1839,29 @@ function swapPickHTML(day) {
   if (dayFixedReason(day.day)) return '';
   const others = state.trip.days.filter((d) => d.day !== day.day && !dayFixedReason(d.day));
   if (!others.length) return '';
-  return `<label class="lodging-pick swap-pick"><span>날짜 바꾸기</span><select data-swap="${day.day}"><option value="">다른 날과 바꾸기…</option>${others.map((d) => { const p = dateParts(d.date); return `<option value="${d.day}">${d.day}일차(${p.m}/${p.d} ${p.wd}) ${esc(d.title || '')}</option>`; }).join('')}</select></label>`;
+  return `<label class="lodging-pick swap-pick"><span>날짜 바꾸기</span><select data-swap="${day.day}"><option value="">다른 날과 바꾸기…</option>${others.map((d) => { const p = dateParts(d.date); const clash = closedOnDate(day.stops, d.date).length || closedOnDate(d.stops, day.date).length; return `<option value="${d.day}">${d.day}일차(${p.m}/${p.d} ${p.wd}) ${esc(d.title || '')}${clash ? ' · 바꾸면 휴무 겹침' : ''}</option>`; }).join('')}</select></label>`;
 }
 /** 전체 탭: 날짜별 일정 순서. 바꿀 수 있는 날은 위·아래로 옮기고, 예보가 나오면(16일 전부터) 날씨를 같이 보여 준다 */
 function dayOrderHTML() {
   const days = state.trip.days, mov = days.filter((d) => !dayFixedReason(d.day)).map((d) => d.day);
   if (mov.length < 2) return '';
-  const changed = days.some((d) => d.src != null);
+  const changed = days.some((d) => d.src != null), sel = mov.includes(state.swapSel) ? state.swapSel : null;
+  const selDay = sel != null ? days.find((d) => d.day === sel) : null;
+  const closedTxt = (stops, iso) => closedOnDate(stops, iso).map((id) => `${placeOf(id).name} ${WD[wdOf(iso)]}요일 휴무`).join(', ');
   const rows = days.map((d) => {
-    const p = dateParts(d.date), why = dayFixedReason(d.day), k = mov.indexOf(d.day);
-    const ctl = why ? `<span class="order-fixed">고정 · ${esc(why)}</span>`
-      : `<span class="order-ctl"><button type="button" class="btn-ghost sm icon-btn" data-swap-to="${d.day}:${mov[k - 1] ?? ''}" ${k > 0 ? '' : 'disabled'} aria-label="${d.day}일차 일정을 앞 날짜로">${icon('up', 16)}</button><button type="button" class="btn-ghost sm icon-btn" data-swap-to="${d.day}:${mov[k + 1] ?? ''}" ${k < mov.length - 1 ? '' : 'disabled'} aria-label="${d.day}일차 일정을 뒤 날짜로">${icon('down', 16)}</button></span>`;
-    return `<li class="${why ? 'fixed' : 'movable'}"><span class="order-date"><b>${d.day}일차</b> ${p.m}/${p.d} ${p.wd}</span><span class="order-title">${esc(d.title || '')}${d.src != null ? ` <em class="edited">원래 ${d.src}일차</em>` : ''}<span class="order-wx" data-order-wx="${d.day}"></span></span>${ctl}</li>`;
+    const p = dateParts(d.date), why = dayFixedReason(d.day), now = closedTxt(d.stops, d.date);
+    let prev = '';
+    if (selDay && !why && d.day !== sel) { // 고른 날과 바꾸면 휴무에 걸리는지 미리 보기
+      const a = closedTxt(selDay.stops, d.date), b = closedTxt(d.stops, selDay.date), t = [a, b].filter(Boolean).join(', ');
+      prev = `<span class="order-prev${t ? ' warn' : ''}">${t ? `바꾸면 ${esc(t)}` : '바꿔도 휴무 없음'}</span>`;
+    }
+    const body = `<span class="order-date"><b>${d.day}일차</b> ${p.m}/${p.d} ${p.wd}</span><span class="order-title">${esc(d.title || '')}${d.src != null ? ` <em class="edited">원래 ${d.src}일차</em>` : ''}<span class="order-wx" data-order-wx="${d.day}"></span>${now ? `<span class="order-closed">${esc(now)}</span>` : ''}${prev}</span>`;
+    if (why) return `<li class="fixed">${body}<span class="order-fixed">고정 · ${esc(why)}</span></li>`;
+    const label = sel == null ? '누르고 바꿀 날 고르기' : d.day === sel ? '고름 · 다시 누르면 취소' : '여기와 바꾸기';
+    return `<li class="movable${d.day === sel ? ' sel' : ''}"><button type="button" data-swap-sel="${d.day}" aria-pressed="${d.day === sel}">${body}<span class="order-act">${label}</span></button></li>`;
   }).join('');
   return `<section class="day-order" id="dayOrder"><h3>날짜 바꾸기</h3>
-    <p class="hint">실리콘밸리·워리어스 경기·출국처럼 날짜가 정해진 날은 고정, 나머지 날은 위·아래 버튼으로 일정을 통째로 맞바꿔요. 날씨 예보(16일 전부터)를 보고 금문교 날을 맑은 날로 옮기는 식으로 쓰면 돼요. 이 기기에만 저장돼요.</p>
+    <p class="hint">바꾸고 싶은 날을 누른 다음, 바꿀 날을 누르면 두 날의 일정이 통째로 맞바뀌어요. 실리콘밸리·워리어스 경기·출국처럼 날짜가 정해진 날은 그대로예요. 날씨 예보(16일 전부터)와 휴무일을 같이 보여 줘요. 이 기기에만 저장돼요.</p>
     ${state.dayOrderOff ? '<p class="hint caution">지금 숙소 선택에서는 저장해 둔 순서를 쓸 수 없어 원래 순서로 보여요(숙소를 옮기는 날이 바뀜).</p>' : ''}
     <ol>${rows}</ol>
     ${changed ? '<button type="button" class="btn-ghost sm" data-act="order-reset">원래 순서로</button>' : ''}</section>`;
@@ -3152,7 +3176,7 @@ function refreshDayNumbers() {
   if (state.dayIdx < 0) { updateOverview(); return; }
   const day = state.trip.days[state.dayIdx];
   state.segs.forEach((s) => { const li = $(`[data-seg="${s.i}"]`); if (li && document.activeElement?.dataset?.fare !== s.key) li.outerHTML = segHTML(s); });
-  document.querySelectorAll('.stop').forEach((li, idx) => { const meta = li.querySelector('.meta'); const pl = placeOf(day.stops[idx].place); meta.innerHTML = stopMetaHTML(pl); });
+  document.querySelectorAll('.stop').forEach((li, idx) => { const meta = li.querySelector('.meta'); const pl = placeOf(day.stops[idx].place); meta.innerHTML = stopMetaHTML(pl, day.stops[idx].place, day); });
   updateSummary();
 }
 
@@ -3174,8 +3198,13 @@ function bindUI() {
     if (ld) { const [slot, k] = ld.dataset.lodgingDel.split(':'); if (confirm('직접 고른 숙소를 지울까요?')) deleteCustomLodging(slot, k); return; }
     const ls = e.target.closest('[data-lodging-set]');
     if (ls) { const [slot, k] = ls.dataset.lodgingSet.split(':'); setLodging(slot, k); return; }
-    const swt = e.target.closest('[data-swap-to]');
-    if (swt) { const [x, y] = swt.dataset.swapTo.split(':').map(Number); if (!y) return; swapDays(x, y); renderOverview(); requestAnimationFrame(() => document.querySelector(`[data-swap-to^="${y}:"]`)?.focus()); return; }
+    const ss = e.target.closest('[data-swap-sel]');
+    if (ss) {
+      const n = +ss.dataset.swapSel, keep = $('#day').scrollTop;
+      if (state.swapSel == null || state.swapSel === n) { state.swapSel = state.swapSel === n ? null : n; $('#dayOrder').outerHTML = dayOrderHTML(); loadOrderWeather(); return; }
+      const a = state.swapSel; state.swapSel = null; swapDays(a, n); toast(`${a}일차와 ${n}일차 일정을 맞바꿨어요`);
+      renderOverview(); $('#day').scrollTop = keep; return;
+    }
     const act = e.target.closest('[data-act]');
     if (act && !act.disabled) {
       if (act.dataset.act === 'pick') pickSearchHit(+act.dataset.idx); else onEditAction(act.dataset.act, +act.dataset.idx);
