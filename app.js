@@ -31,6 +31,8 @@ const saveSettings = () => LS.set(KEY.settings, state.settings);
 
 /* ---------------- 유틸 ---------------- */
 const WD = ['일', '월', '화', '수', '목', '금', '토'];
+/** "2027-02-20"에서 n일 앞뒤 날짜 */
+function shiftISO(iso, n) { const [y, m, d] = iso.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); }
 function dateParts(iso) { const [y, m, d] = iso.split('-').map(Number); return { y, m, d, wd: WD[new Date(Date.UTC(y, m - 1, d)).getUTCDay()] }; }
 function fmtDur(sec) {
   if (sec == null) return '—';
@@ -1437,22 +1439,22 @@ function drawDayOnMap(day, labels) {
 
 /* ---------------- 지도 핀 팝업: 숙소 요금, 식당·근처 식당 가격 ---------------- */
 /** 숙소 슬롯 핀이면 지금 숙소와 다른 후보의 1박·총액·평점을 보여 주는 팝업(열 때마다 새로 만든다) */
-function hotelPopupFn(id, extra = '') {
-  const L = state.trip.lodging?.[id]; if (!L) return null;
+function hotelPopupFn(pid, extra = '') {
+  const id = slotOfPlace(pid), L = id && state.trip.lodging[id]; if (!L) return null;
   return () => {
     const cur = lodgingChoice(id), keys = [cur, ...Object.keys(L.options).filter((k) => k !== cur)];
     const row = (k) => {
-      const o = L.options[k], n = nightlyFor(o), c = lodgingCost(id, k);
-      const price = n != null ? `1박 ${fmtUSD(n)}${nightlyApprox(o) ? '(3명 요금)' : ''}` : '1박 미확인';
+      const o = L.options[k], n = nightlyLabel(o, L), c = lodgingCost(id, k);
+      const price = n != null ? `1박 ${n}${nightlyShowApprox(o) ? '(3명 요금)' : ''}` : '1박 미확인';
       const total = c.total != null ? ` · ${L.nights}박 ${c.src === 'quote' ? '견적' : '약'} ${fmtUSD(c.total)}` : '';
-      return `<li${k === cur ? ' class="on"' : ''}><b>${esc(o.place.name)}</b><br><span class="num">${price}${total}</span>${o.rating != null ? ` · ★${o.rating.toFixed(1)}` : ''}${o.booking ? `<br><small>${esc(bookingText(o, L, true))}</small>` : ''} ${k === cur ? '<em>지금 일정</em>' : `<a href="#" data-pop-lodging="${esc(id)}:${esc(k)}">이 숙소로</a>`}</li>`;
+      return `<li${k === cur ? ' class="on"' : ''}><b>${esc(optName(o))}</b><br><span class="num">${price}${total}</span>${o.rating != null ? ` · ★${o.rating.toFixed(1)}` : ''}${o.booking ? `<br><small>${esc(bookingText(o, L, true))}</small>` : ''} ${k === cur ? '<em>지금 일정</em>' : `<a href="#" data-pop-lodging="${esc(id)}:${esc(k)}">이 숙소로</a>`}</li>`;
     };
-    const cur0 = L.options[cur];
-    const b = `https://www.booking.com/searchresults.html?ss=${encodeURIComponent(cur0.place.name)}&checkin=${L.checkin}&checkout=${L.checkout}&group_adults=${L.guests}&group_children=0&no_rooms=1`;
-    return `<div class="pop"><b>${esc(cur0.place.name)}</b>${extra}<div class="pop-sub">${esc(L.label)} · ${state.settings.people}명 기준 요금</div>
+    const here = placeOf(pid);
+    const b = `https://www.booking.com/searchresults.html?ss=${encodeURIComponent(here.name)}&checkin=${L.checkin}&checkout=${L.checkout}&group_adults=${L.guests}&group_children=0&no_rooms=1`;
+    return `<div class="pop"><b>${esc(here.name)}</b>${extra}<div class="pop-sub">${esc(L.label)} · ${state.settings.people}명 기준 요금</div>
       <ul class="pop-list">${keys.map(row).join('')}</ul>
       <div class="pop-note">요금은 Google 호텔 조회값(${esc((L.priceNote || '').match(/\d{4}-\d{2}-\d{2}/)?.[0] || '조회일 미상')}), 총액은 세금 포함 추정.${L.bookingNote ? ` ${esc(L.bookingNote)}.` : ''} 예약 전 다시 확인하세요.</div>
-      <a href="${b}" target="_blank" rel="noopener">Booking.com 요금</a> · <a href="${mapsSearchURL(cur0.place)}" target="_blank" rel="noopener">Google 지도</a></div>`;
+      <a href="${b}" target="_blank" rel="noopener">Booking.com 요금</a> · <a href="${mapsSearchURL(here)}" target="_blank" rel="noopener">Google 지도</a></div>`;
   };
 }
 /** 이 지도에서 보이는 식당 전체: 일정의 식당 장소 + 근처 식당 후보. key는 gLive 키와 같다 */
@@ -1667,6 +1669,12 @@ function loadEdits() {
 
 /* ---------------- 숙소 선택: 고른 숙소에 맞춰 그날 일정(trip.json의 lodging.options.*.days)을 바꾼다 ---------------- */
 const lodgingSlots = () => Object.entries(state.trip.lodging || {});
+/* 나눠 묵기 선택지: options.*.stay2 = { place, nights, moveDay, nightlyUSD, taxRate, rating, reviews }.
+   두 번째 숙소는 일정에서 장소 id "<슬롯>2"(예: hotelSF2)로 쓴다 */
+const slot2Id = (slot) => `${slot}2`;
+/** 장소 id가 숙소 슬롯(또는 나눠 묵기의 두 번째 숙소)이면 그 슬롯 이름 */
+const slotOfPlace = (id) => (state.trip.lodging?.[id] ? id : (/2$/.test(id) && state.trip.lodging?.[id.slice(0, -1)] ? id.slice(0, -1) : null));
+const optName = (o) => (o.stay2 ? `${o.place.name} → ${o.stay2.place.name}` : o.place.name);
 function lodgingChoice(slot) {
   const L = state.trip.lodging?.[slot]; if (!L) return null;
   const c = state.lodgingSel[slot];
@@ -1691,6 +1699,10 @@ function applyLodgingPlaces() {
     state.trip.places[slot] = { ...o.place, type: 'hotel' };
     state.geo[slot] = { lat: o.place.lat, lng: o.place.lng };
     delete state.gPlaceCoords[slot];
+    const s2 = slot2Id(slot);
+    if (o.stay2) { state.trip.places[s2] = { ...o.stay2.place, type: 'hotel' }; state.geo[s2] = { lat: o.stay2.place.lat, lng: o.stay2.place.lng }; }
+    else { delete state.trip.places[s2]; delete state.geo[s2]; }
+    delete state.gPlaceCoords[s2];
   });
 }
 const currentChoices = () => Object.fromEntries(lodgingSlots().map(([slot]) => [slot, lodgingChoice(slot)]));
@@ -1702,7 +1714,7 @@ function templateOption(slot, key) {
   if (!o?.custom) return key;
   let best = L.default, bestM = Infinity;
   Object.entries(L.options).forEach(([k, x]) => {
-    if (x.custom) return;
+    if (x.custom || x.stay2) return;
     const m = distM(o.place, x.place);
     if (m < bestM) { bestM = m; best = k; }
   });
@@ -1714,9 +1726,13 @@ function baseDayFor(d0, choices) {
     const v = state.trip.lodging[slot].options[templateOption(slot, choices[slot])]?.days?.[d.day];
     if (v) d = { ...d, ...clone(v) };
   });
-  const moved = new Set(daySlots(d.day).filter((slot) => choices[slot] !== state.trip.lodging[slot].default));
+  const moved = new Set(daySlots(d.day).filter((slot) => choices[slot] !== state.trip.lodging[slot].default).flatMap((slot) => [slot, slot2Id(slot)]));
   if (moved.size) {
-    const co = (id) => { const L = state.trip.lodging[id]; if (L) { const o = L.options[choices[id]].place; return { lat: o.lat, lng: o.lng }; } return coordOf(id); };
+    const co = (id) => {
+      const slot = slotOfPlace(id); if (!slot) return coordOf(id);
+      const o = state.trip.lodging[slot].options[choices[slot]], pl = id === slot ? o.place : (o.stay2?.place || o.place);
+      return { lat: pl.lat, lng: pl.lng };
+    };
     d.stops.forEach((b, i) => {
       if (i === 0) return;
       const a = d.stops[i - 1];
@@ -1864,12 +1880,24 @@ function bookingText(o, L, short) {
   if (short) return `Booking 3명 ${L.nights}박 ${b.free != null ? fmtUSD(b.free) + ' 무료취소' : fmtUSD(b.nonref) + ' 환불불가'}${b.score != null ? ` · ${b.score.toFixed(1)}/10` : ''}`;
   return `Booking.com 3명 ${L.nights}박: ${[free, nonref].filter(Boolean).join(' · ')}${b.room ? ` · ${b.room}` : ''}${b.breakfast ? ' · 조식 포함' : ''}${b.score != null ? ` · 평점 ${b.score.toFixed(1)}/10${b.reviews != null ? `(${b.reviews.toLocaleString()})` : ''}` : ''}`;
 }
+/** 1박 요금. 나눠 묵기는 두 숙소를 박수로 가중 평균 */
+function nightlyShow(o, L) {
+  if (!o?.stay2) return nightlyFor(o);
+  const n1 = nightlyFor(o), n2 = nightlyFor(o.stay2), k = o.stay2.nights;
+  return n1 == null || n2 == null ? null : Math.round((n1 * (L.nights - k) + n2 * k) / L.nights);
+}
+const nightlyShowApprox = (o) => nightlyApprox(o) || (o?.stay2 ? nightlyApprox(o.stay2) : false);
+const nightlyLabel = (o, L) => { const n = nightlyShow(o, L); return n == null ? null : `${fmtUSD(n)}${o?.stay2 ? ' 평균' : ''}`; };
 function lodgingCost(slot, key) {
   const L = state.trip.lodging[slot], o = L.options[key];
   const q = state.quotes[quoteKey(slot, key)];
   if (q != null) return { total: q, src: 'quote' };
   const n = nightlyFor(o);
   if (n == null) return { total: null, src: null };
+  if (o.stay2) {
+    const n2 = nightlyFor(o.stay2), k = o.stay2.nights; if (n2 == null) return { total: null, src: null };
+    return { total: Math.round(n * (L.nights - k) * (1 + (o.taxRate || 0)) + n2 * k * (1 + (o.stay2.taxRate || 0))), src: 'estimate' };
+  }
   return { total: Math.round(n * L.nights * (1 + (o.taxRate || 0))), src: 'estimate' };
 }
 function hotelLinks(name, query, L) {
@@ -1897,7 +1925,8 @@ async function carLeg(a, b) {
 async function optionUber(slot, key) {
   const o = state.trip.lodging[slot].options[key];
   const choices = { ...currentChoices(), [slot]: key };
-  const co = (id) => (id === slot ? { lat: o.place.lat, lng: o.place.lng } : state.geo[id] || coordOf(id));
+  const p2 = o.stay2?.place || o.place;
+  const co = (id) => (id === slot ? { lat: o.place.lat, lng: o.place.lng } : id === slot2Id(slot) ? { lat: p2.lat, lng: p2.lng } : state.geo[id] || coordOf(id));
   let sum = 0;
   for (const d0 of state.defaultDays) {
     if (!daySlots(d0.day).includes(slot)) continue;
@@ -1917,7 +1946,7 @@ function daysOfSlot(slot) {
 function lodgingPickHTML(day) {
   return daySlots(day.day).map((slot) => {
     const L = state.trip.lodging[slot]; const cur = lodgingChoice(slot);
-    return `<label class="lodging-pick"><span>${esc(L.label)} 숙소</span><select data-lodging="${esc(slot)}">${Object.entries(L.options).map(([k, o]) => `<option value="${esc(k)}"${k === cur ? ' selected' : ''}>${esc(o.title)}${nightlyFor(o) != null ? ` · 1박 ${fmtUSD(nightlyFor(o))}` : ''}</option>`).join('')}</select></label>`;
+    return `<label class="lodging-pick"><span>${esc(L.label)} 숙소</span><select data-lodging="${esc(slot)}">${Object.entries(L.options).map(([k, o]) => `<option value="${esc(k)}"${k === cur ? ' selected' : ''}>${esc(o.title)}${nightlyLabel(o, L) != null ? ` · 1박 ${nightlyLabel(o, L)}` : ''}</option>`).join('')}</select></label>`;
   }).join('');
 }
 function lodgingCompareHTML() {
@@ -1929,19 +1958,19 @@ function lodgingCompareHTML() {
       const q = state.quotes[quoteKey(slot, k)];
       const alts = (o.alts || []).map((a) => `<li><b>${esc(a.name)}</b> <span class="num">1박 ${nightlyFor(a) != null ? fmtUSD(nightlyFor(a)) : '미확인'}${nightlyApprox(a) ? '(3명 요금)' : ''}</span> · ★${a.rating.toFixed(1)} (${a.reviews})${a.note ? ` · ${esc(a.note)}` : ''}<div class="links">${hotelLinks(a.name, `${a.name}, ${o.place.area || ''} CA`, L)}</div></li>`).join('');
       return `<article class="lodge${k === cur ? ' on' : ''}">
-        <div class="lodge-head"><div><b>${esc(o.title)}</b><span>${esc(o.place.name)}</span></div>
+        <div class="lodge-head"><div><b>${esc(o.title)}</b><span>${esc(optName(o))}</span></div>
           ${k === cur ? '<span class="lodge-badge">지금 일정</span>' : `<button type="button" class="btn-ghost sm" data-lodging-set="${esc(slot)}:${esc(k)}">이 숙소로 일정 보기</button>`}</div>
         <dl class="lodge-nums">
-          <div><dt>1박 ${state.settings.people}명</dt><dd class="num">${nightlyFor(o) != null ? fmtUSD(nightlyFor(o)) : (state.settings.people > 3 ? '방 2개 필요할 수 있음' : '미확인')}${nightlyApprox(o) ? ' <small>3명 요금</small>' : ''}</dd></div>
+          <div><dt>1박 ${state.settings.people}명</dt><dd class="num">${nightlyLabel(o, L) ?? (state.settings.people > 3 ? '방 2개 필요할 수 있음' : '미확인')}${nightlyShowApprox(o) ? ' <small>3명 요금</small>' : ''}</dd></div>
           <div><dt>평점</dt><dd class="num">★${o.rating != null ? o.rating.toFixed(1) : '—'}${o.reviews != null ? ` <small>(${o.reviews})</small>` : ''}</dd></div>
           <div><dt>${L.nights}박${c.src === 'quote' ? ' 견적' : '+세금'}</dt><dd class="num">${c.total != null ? `${c.src === 'estimate' ? '약 ' : ''}${fmtUSD(c.total)}` : '—'}</dd></div>
           <div><dt>우버(추정)</dt><dd class="num" data-opt-uber="${esc(slot)}:${esc(k)}">…</dd></div>
           <div><dt>합계</dt><dd class="num" data-opt-total="${esc(slot)}:${esc(k)}">…</dd></div>
         </dl>
-        ${(() => { const a = incAround(o.place); return a ? `<p class="inc-note${a.pTop >= 95 ? ' high' : ''}">${esc(incText(a))}${a.tv ? `, 그중 차량 털이 ${a.tv}건` : ''}</p>` : (o.place.lat < 37.70 ? '<p class="inc-note muted">SF 밖이라 SFPD 사건 통계는 없어요</p>' : ''); })()}
+        ${[o.place, o.stay2?.place].filter(Boolean).map((pl) => { const a = incAround(pl), who = o.stay2 ? `${pl.name}: ` : ''; return a ? `<p class="inc-note${a.pTop >= 95 ? ' high' : ''}">${esc(who + incText(a))}${a.tv ? `, 그중 차량 털이 ${a.tv}건` : ''}</p>` : (pl.lat < 37.70 ? '<p class="inc-note muted">SF 밖이라 SFPD 사건 통계는 없어요</p>' : ''); }).join('')}
         ${o.booking ? `<p class="lodge-bk">${esc(bookingText(o, L))}</p>` : ''}
         <p class="lodge-note">${esc(o.summary || '')}${o.custom ? ` 가장 가까운 "${esc(L.options[templateOption(slot, k)].title)}" 일정을 바탕으로 짰어요.` : ''}${o.perks ? `<br>${esc(o.perks)}` : ''}</p>
-        <div class="links">${hotelLinks(o.place.name, o.place.query, L)}</div>
+        ${o.stay2 ? (() => { const mid = shiftISO(L.checkout, -o.stay2.nights); return `<div class="links"><small>${esc(o.place.name)}</small> ${hotelLinks(o.place.name, o.place.query, { ...L, checkout: mid })}</div><div class="links"><small>${esc(o.stay2.place.name)}</small> ${hotelLinks(o.stay2.place.name, o.stay2.place.query, { ...L, checkin: mid })}</div>`; })() : `<div class="links">${hotelLinks(o.place.name, o.place.query, L)}</div>`}
         ${o.custom ? `<div class="cprice">
           <label>1박 2명 $<input inputmode="decimal" data-cprice="${esc(slot)}:${esc(k)}:2" value="${o.nightlyUSD?.[2] ?? ''}"></label>
           <label>1박 3명 $<input inputmode="decimal" data-cprice="${esc(slot)}:${esc(k)}:3" value="${o.nightlyUSD?.[3] ?? ''}"></label>
