@@ -1,4 +1,4 @@
-# 인수인계 (2026-12-06 기준, `main`, sw.js VERSION v53)
+# 인수인계 (2026-12-06 기준, `main`, sw.js VERSION v54)
 
 다음 작업자(또는 이어서 할 나)가 바로 이어갈 수 있게 현재 상태와 남은 일을 적는다. API 키·예약번호·개인정보는 이 문서에도 쓰지 않는다.
 
@@ -39,7 +39,8 @@
 - **지도 핀 팝업·카테고리 보기**(v49): `hotelPopupFn`(숙소 슬롯 핀: 후보별 1박·총액·평점, "이 숙소로"), `foodPopupHTML`·`loadPopFood`(식당 핀: 근처 식당 가격대, Google 모드 버튼으로 searchByText. `priceRange` 필드가 되면 1인 가격 범위, 안 되면 가격대만), `toggleCat`(범례로 카테고리 숨기기, `tp.catHide.v1`). Google 모드 가격 불러오기는 키로 확인 전
 - **숙소 Booking 요금**(v50): `trip.json` 숙소 후보마다 `booking` {free, freeBy(현지 날짜), nonref, room, breakfast, score, reviews}, 슬롯에 `bookingNote`. Booking.com 커넥터로 대화 중에 조회한 성인 3명 총액 스냅샷(앱은 Booking을 부르지 않음). `bookingText`가 카드(`.lodge-bk`)와 숙소 핀 팝업에 표시. 요금을 다시 받으면 이 값과 조회일만 바꾼다
 - **숙소 나눠 묵기**(v51): 후보에 `stay2` {place, nights, moveDay, nightlyUSD, taxRate, rating, reviews}가 있으면 두 번째 숙소를 장소 id `<슬롯>2`(예: `hotelSF2`)로 쓴다. `slotOfPlace`·`optName`·`nightlyShow`(박수 가중 평균)·`shiftISO`(링크 날짜 나누기). 후보 하나가 일정 전체(`days`)를 갖는 완결된 안이라 SJ/PA/MV × us/fw/emb/usfw 12가지 조합을 슬롯 선택으로 바꿀 수 있다. `usfw`(Handlery 3박 → Zephyr 2박): 4일차 걸어서 차이나타운·SFMOMA, 6일차 이동·워프·케이블카, 7일차 팰리스·금문교·페리빌딩
-- **날짜 바꾸기**(v53): `tp.dayOrder.v1` = {날짜 일차: 가져올 일정 일차}. `buildDays` 끝에서 `applyDayOrder`가 내용(제목·장소)만 옮기고 날짜는 그대로, 옮긴 날은 `day.src`. 고정일은 `trip.json` days[].fixed(사유)와 숙소가 바뀌는 날(`dayFixedReason`). 편집(`commitDay`/`resetDay`)과 예약 메모(`resvKey`)는 `srcDay(day)` 기준, 저장할 때 숙소 id를 원래 날 숙소로 되돌림(`remapHome`). 숙소 선택이 바뀌어 순서가 맞지 않으면 원래 순서로 보이고 안내(`dayOrderOff`). 전체 탭 "날짜 바꾸기"(위·아래 버튼, 16일 전부터 날씨), 일차 머리 선택 상자
+- **날짜 바꾸기**(v53): `tp.dayOrder.v1` = {날짜 일차: 가져올 일정 일차}. `buildDays` 끝에서 `applyDayOrder`가 내용(제목·장소)만 옮기고 날짜는 그대로, 옮긴 날은 `day.src`. 고정일은 `trip.json` days[].fixed(사유)와 숙소가 바뀌는 날(`dayFixedReason`). 편집(`commitDay`/`resetDay`)과 예약 메모(`resvKey`)는 `srcDay(day)` 기준, 저장할 때 숙소 id를 원래 날 숙소로 되돌림(`remapHome`). 숙소 선택이 바뀌어 순서가 맞지 않으면 원래 순서로 보이고 안내(`dayOrderOff`). 전체 탭 "날짜 바꾸기"(v54부터 날짜를 눌러 고르고 다른 날을 눌러 교환, `state.swapSel`. 고른 날과 바꾸면 휴무에 걸리는지 미리 보기, 16일 전부터 날씨), 일차 머리 선택 상자
+- **휴무일**(v54): `closedWds`(hours의 빈 배열 요일)·`closedOnDate`·`closedHTML`이 장소 줄에 "월요일 휴무"·"이날 휴무" 표시. 확인 못 한 정보는 places[].hoursNote(미확인 문구 그대로 표시). 2026-12 검색으로 넣은 값: 과학아카데미(매일, 일 11시), 드영(월 휴무), 컴퓨터역사박물관(월·화 휴무), 테크 인터랙티브(2026-06부터 월·화 휴무 → 3일차 2/15 월요일과 겹침), 캔터(화 휴무)
 - **긴급 연락처**(v53): `trip.json` `emergency` {note, items[{name, hours, tels[{label, tel}], note, addr, url}], tips}. 전체 탭 `#sos`, 일차 머리 "긴급 연락처" 버튼. 개인 메모는 `tp.sosMemo.v1`(이 기기만)
 - **API 횟수 표시**: 설정에서 Maps·Routes·Places를 SKU별 "현재 / 무료 한도"와 이번 달 합계로 표시, 80% 넘으면 알림
 
@@ -94,4 +95,4 @@
 - 응답은 인사말·서론·결론 요약 생략, 핵심부터. 코드는 변경 핵심 위주로 이유 2~3줄.
 
 ## 8. 이어서 시작하는 법
-키를 넣은 화면의 캡처나 오류 메시지가 있으면 5-B의 1번부터. 없으면 2번(오프라인 준비)부터 시작한다. 시작 전 설정 화면에서 버전이 최신(`tp-app-v53` 이상)인지 확인한다.
+키를 넣은 화면의 캡처나 오류 메시지가 있으면 5-B의 1번부터. 없으면 2번(오프라인 준비)부터 시작한다. 시작 전 설정 화면에서 버전이 최신(`tp-app-v54` 이상)인지 확인한다.
