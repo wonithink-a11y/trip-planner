@@ -28,6 +28,7 @@ for (const [slot, L] of slots) {
   for (const [key, o] of Object.entries(L.options)) {
     if (key === L.default) continue;
     const g = { ...geo, [slot]: { lat: o.place.lat, lng: o.place.lng } };
+    if (o.stay2) g[`${slot}2`] = { lat: o.stay2.place.lat, lng: o.stay2.place.lng }; // 나눠 묵기: 두 번째 숙소는 "<슬롯>2"
     const days = trip.days.map((d) => (o.days?.[d.day] ? { ...d, ...o.days[d.day] } : d));
     variants.push({ label: `[${slot}=${key}] `, geo: g, days, moved: slot });
   }
@@ -39,7 +40,8 @@ const jobs = [];
 for (const { label, geo: G, days, moved } of variants) for (const day of days) {
   for (let i = 1; i < day.stops.length; i++) {
     const mode = trip.modes[day.stops[i].mode];
-    const touch = moved && (day.stops[i - 1].place === moved || day.stops[i].place === moved);
+    const isMoved = (id) => id === moved || id === `${moved}2`;
+    const touch = moved && (isMoved(day.stops[i - 1].place) || isMoved(day.stops[i].place));
     const profiles = touch ? ['car', 'foot'] : [mode && PROFILE[mode.routeMode]].filter(Boolean);
     for (const profile of profiles) jobs.push({ label, G, day, i, profile });
   }

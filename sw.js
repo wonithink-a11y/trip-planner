@@ -5,7 +5,7 @@
 // - 오프라인 준비(설정 버튼): 일정 장소 주변 타일만 줌 16 이하·최대 OFFLINE_TILE_MAX장, 동시 2개로 받아 OFFLINE_TILE_CACHE에 보관.
 //   이미 받은 타일은 다시 받지 않고, 저장본이 있으면 네트워크에 묻지 않는다
 // - Google·경로 API 응답은 서비스 워커에 저장하지 않는다(경로는 앱이 약관 범위에서 따로 관리)
-const VERSION = 'v50';
+const VERSION = 'v51';
 const APP_CACHE = `tp-app-${VERSION}`;
 const DATA_CACHE = 'tp-data';
 const TILE_CACHE = 'tp-tiles';
