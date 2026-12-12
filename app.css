@@ -557,3 +557,4 @@ input:not([type="checkbox"]):not([type="radio"]), select { border-color: var(--l
 .map-legend .cat-toggle.all { border: 1px solid rgba(0, 0, 0, 0.25); border-radius: 999px; padding: 0 8px; }
 #app.hide-cat-hotel .marker[data-cat="hotel"], #app.hide-cat-food .marker[data-cat="food"], #app.hide-cat-sight .marker[data-cat="sight"],
 #app.hide-cat-shop .marker[data-cat="shop"], #app.hide-cat-transit .marker[data-cat="transit"] { display: none; }
+.lodge-bk { font-size: 12px; line-height: 18px; color: var(--text-2); margin: 6px 0 0; }
