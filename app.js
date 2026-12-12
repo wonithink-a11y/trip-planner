@@ -1445,13 +1445,13 @@ function hotelPopupFn(id, extra = '') {
       const o = L.options[k], n = nightlyFor(o), c = lodgingCost(id, k);
       const price = n != null ? `1박 ${fmtUSD(n)}${nightlyApprox(o) ? '(3명 요금)' : ''}` : '1박 미확인';
       const total = c.total != null ? ` · ${L.nights}박 ${c.src === 'quote' ? '견적' : '약'} ${fmtUSD(c.total)}` : '';
-      return `<li${k === cur ? ' class="on"' : ''}><b>${esc(o.place.name)}</b><br><span class="num">${price}${total}</span>${o.rating != null ? ` · ★${o.rating.toFixed(1)}` : ''} ${k === cur ? '<em>지금 일정</em>' : `<a href="#" data-pop-lodging="${esc(id)}:${esc(k)}">이 숙소로</a>`}</li>`;
+      return `<li${k === cur ? ' class="on"' : ''}><b>${esc(o.place.name)}</b><br><span class="num">${price}${total}</span>${o.rating != null ? ` · ★${o.rating.toFixed(1)}` : ''}${o.booking ? `<br><small>${esc(bookingText(o, L, true))}</small>` : ''} ${k === cur ? '<em>지금 일정</em>' : `<a href="#" data-pop-lodging="${esc(id)}:${esc(k)}">이 숙소로</a>`}</li>`;
     };
     const cur0 = L.options[cur];
     const b = `https://www.booking.com/searchresults.html?ss=${encodeURIComponent(cur0.place.name)}&checkin=${L.checkin}&checkout=${L.checkout}&group_adults=${L.guests}&group_children=0&no_rooms=1`;
     return `<div class="pop"><b>${esc(cur0.place.name)}</b>${extra}<div class="pop-sub">${esc(L.label)} · ${state.settings.people}명 기준 요금</div>
       <ul class="pop-list">${keys.map(row).join('')}</ul>
-      <div class="pop-note">요금은 Google 호텔 조회값(${esc((L.priceNote || '').match(/\d{4}-\d{2}-\d{2}/)?.[0] || '조회일 미상')}), 총액은 세금 포함 추정. 예약 전 다시 확인하세요.</div>
+      <div class="pop-note">요금은 Google 호텔 조회값(${esc((L.priceNote || '').match(/\d{4}-\d{2}-\d{2}/)?.[0] || '조회일 미상')}), 총액은 세금 포함 추정.${L.bookingNote ? ` ${esc(L.bookingNote)}.` : ''} 예약 전 다시 확인하세요.</div>
       <a href="${b}" target="_blank" rel="noopener">Booking.com 요금</a> · <a href="${mapsSearchURL(cur0.place)}" target="_blank" rel="noopener">Google 지도</a></div>`;
   };
 }
@@ -1855,6 +1855,15 @@ async function searchHotels(slot, q) {
   } catch (e) { console.warn(e); ul.innerHTML = '<li class="caution-text">검색하지 못했어요. 잠시 후 다시 해 보거나 지도에서 위치를 골라 주세요.</li>'; }
 }
 
+/** Booking.com 조회 스냅샷(trip.json의 booking: 성인 3명 총액). short면 팝업용 한 줄 */
+function bookingText(o, L, short) {
+  const b = o?.booking; if (!b) return '';
+  const md = (d) => { const p = dateParts(d); return `${p.m}/${p.d}`; };
+  const free = b.free != null ? `무료취소 ${fmtUSD(b.free)}${b.freeBy ? `(${md(b.freeBy)}까지)` : ''}` : '';
+  const nonref = b.nonref != null ? `환불불가 ${fmtUSD(b.nonref)}` : '';
+  if (short) return `Booking 3명 ${L.nights}박 ${b.free != null ? fmtUSD(b.free) + ' 무료취소' : fmtUSD(b.nonref) + ' 환불불가'}${b.score != null ? ` · ${b.score.toFixed(1)}/10` : ''}`;
+  return `Booking.com 3명 ${L.nights}박: ${[free, nonref].filter(Boolean).join(' · ')}${b.room ? ` · ${b.room}` : ''}${b.breakfast ? ' · 조식 포함' : ''}${b.score != null ? ` · 평점 ${b.score.toFixed(1)}/10${b.reviews != null ? `(${b.reviews.toLocaleString()})` : ''}` : ''}`;
+}
 function lodgingCost(slot, key) {
   const L = state.trip.lodging[slot], o = L.options[key];
   const q = state.quotes[quoteKey(slot, key)];
@@ -1930,6 +1939,7 @@ function lodgingCompareHTML() {
           <div><dt>합계</dt><dd class="num" data-opt-total="${esc(slot)}:${esc(k)}">…</dd></div>
         </dl>
         ${(() => { const a = incAround(o.place); return a ? `<p class="inc-note${a.pTop >= 95 ? ' high' : ''}">${esc(incText(a))}${a.tv ? `, 그중 차량 털이 ${a.tv}건` : ''}</p>` : (o.place.lat < 37.70 ? '<p class="inc-note muted">SF 밖이라 SFPD 사건 통계는 없어요</p>' : ''); })()}
+        ${o.booking ? `<p class="lodge-bk">${esc(bookingText(o, L))}</p>` : ''}
         <p class="lodge-note">${esc(o.summary || '')}${o.custom ? ` 가장 가까운 "${esc(L.options[templateOption(slot, k)].title)}" 일정을 바탕으로 짰어요.` : ''}${o.perks ? `<br>${esc(o.perks)}` : ''}</p>
         <div class="links">${hotelLinks(o.place.name, o.place.query, L)}</div>
         ${o.custom ? `<div class="cprice">
@@ -1950,7 +1960,7 @@ function lodgingCompareHTML() {
         <form class="row" data-hotel-search="${esc(slot)}"><input type="text" placeholder="호텔 이름 (예: Hotel Nikko)" aria-label="호텔 이름" enterkeyhint="search"><button type="submit" class="btn-ghost">검색</button></form>
         <ul class="search-results" data-hotel-results="${esc(slot)}"></ul>
       </div>
-      <p class="hint">${esc(L.priceNote || '')}. 세금은 지역 세율로 더한 추정이에요. 우버는 앱의 가정 단가로, 이 숙소에 묵는 날(${daysOfSlot(slot)})의 기본 일정만 계산했어요. 숙소를 바꾸면 그 숙소에 맞춰 일정과 이동수단이 바뀌고, 편집한 내용은 숙소별로 따로 저장돼요.</p></section>`;
+      <p class="hint">${esc(L.priceNote || '')}.${L.bookingNote ? ` ${esc(L.bookingNote)}.` : ''} 세금은 지역 세율로 더한 추정이에요. 우버는 앱의 가정 단가로, 이 숙소에 묵는 날(${daysOfSlot(slot)})의 기본 일정만 계산했어요. 숙소를 바꾸면 그 숙소에 맞춰 일정과 이동수단이 바뀌고, 편집한 내용은 숙소별로 따로 저장돼요.</p></section>`;
   }).join('');
 }
 function updateLodgingNums() {
