@@ -599,3 +599,17 @@ input:not([type="checkbox"]):not([type="radio"]), select { border-color: var(--l
 .meta .closed { font-size: 12px; color: var(--text-3); }
 .meta .closed.hit { color: var(--caution); font-weight: 500; }
 .meta .closed.unk { font-style: normal; }
+
+/* ---------- 간단히 보기(일정 흐름만, 누르면 펼침) ---------- */
+.tl-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 20px; font-size: 12px; color: var(--text-3); }
+.tl-head + .timeline { margin-top: 8px; }
+.stop .more-ic { display: none; }
+.timeline.compact .stop .more-ic { display: inline-flex; vertical-align: -2px; margin-left: 4px; color: var(--text-3); }
+.timeline.compact .stop:not(.open) .stop-more { display: none; }
+.timeline.compact .stop:not(.open) { padding: 6px 0; }
+.timeline.compact .seg:not(.open) .seg-more { display: none; }
+.timeline.compact .seg:not(.open) .seg-card { padding: 4px 12px; margin: 2px 0; }
+.timeline.compact .stop.open .stop-body, .timeline.compact .seg.open .seg-card { animation: tl-open 160ms var(--ease); }
+@keyframes tl-open { from { opacity: 0.4; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .timeline.compact .stop.open .stop-body, .timeline.compact .seg.open .seg-card { animation: none; } }
+.head-btns { flex-direction: row; flex-wrap: wrap; gap: 8px; }

@@ -10,7 +10,7 @@ const LS = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* 저장 불가 환경 */ } },
   del(k) { try { localStorage.removeItem(k); } catch { /* noop */ } },
 };
-const KEY = { wx: 'tp.weather.v1', checks: 'tp.checks.v1', transit: 'tp.transitRoutes.v1', settings: 'tp.settings.v1', fares: 'tp.fares.v1', osm: 'tp.osmRoutes.v1', gplaces: 'tp.gPlaces.v1', day: 'tp.day.v1', mapBig: 'tp.mapBig.v1', nearby: 'tp.nearby.v1', minRating: 'tp.minRating.v1', gUsage: 'tp.gUsage.v1', edits: 'tp.edits.v1', lodging: 'tp.lodging.v1', quotes: 'tp.lodgingQuotes.v1', fx: 'tp.fx.v1', customLodging: 'tp.customLodging.v1', resv: 'tp.resv.v1', dom: 'tp.domestic.v1', zones: 'tp.zones.v1', offline: 'tp.offline.v1', progress: 'tp.progress.v1', simNow: 'tp.simNow.v1', catHide: 'tp.catHide.v1', dayOrder: 'tp.dayOrder.v1', sos: 'tp.sosMemo.v1' };
+const KEY = { wx: 'tp.weather.v1', checks: 'tp.checks.v1', transit: 'tp.transitRoutes.v1', settings: 'tp.settings.v1', fares: 'tp.fares.v1', osm: 'tp.osmRoutes.v1', gplaces: 'tp.gPlaces.v1', day: 'tp.day.v1', mapBig: 'tp.mapBig.v1', nearby: 'tp.nearby.v1', minRating: 'tp.minRating.v1', gUsage: 'tp.gUsage.v1', edits: 'tp.edits.v1', lodging: 'tp.lodging.v1', quotes: 'tp.lodgingQuotes.v1', fx: 'tp.fx.v1', customLodging: 'tp.customLodging.v1', resv: 'tp.resv.v1', dom: 'tp.domestic.v1', zones: 'tp.zones.v1', offline: 'tp.offline.v1', progress: 'tp.progress.v1', simNow: 'tp.simNow.v1', catHide: 'tp.catHide.v1', dayOrder: 'tp.dayOrder.v1', compact: 'tp.compact.v1', sos: 'tp.sosMemo.v1' };
 const DEFAULT_SETTINGS = { people: 3, engine: 'auto', apiKey: '', currency: 'USD', fxManual: null, uber: { base: 3, mile: 2, min: 0.4, floor: 10 } };
 const GPLACE_COORD_TTL = 30 * 864e5; // Google 좌표는 30일까지만 보관 (Place ID는 무기한 허용)
 
@@ -25,7 +25,7 @@ const state = {
   dayIdx: 0, engine: 'osm', view: null, segs: [], token: 0,
   gRouteMem: new Map(), gPlaceCoords: {},
   baseDays: {}, edits: { days: {}, places: {} }, editing: false,
-  defaultDays: [], dayOrder: LS.get(KEY.dayOrder, {}), dayOrderOff: false, swapSel: null, lodgingSel: LS.get(KEY.lodging, {}), quotes: LS.get(KEY.quotes, {}), optUber: {},
+  defaultDays: [], dayOrder: LS.get(KEY.dayOrder, {}), dayOrderOff: false, swapSel: null, compact: LS.get(KEY.compact, true), openStops: new Set(), openSegs: new Set(), lodgingSel: LS.get(KEY.lodging, {}), quotes: LS.get(KEY.quotes, {}), optUber: {},
 };
 const saveSettings = () => LS.set(KEY.settings, state.settings);
 
@@ -977,16 +977,19 @@ function renderDay() {
     if (idx > 0) items.push(segHTML(state.segs[idx - 1]));
     const pl = placeOf(s.place);
     const hotel = pl.type === 'hotel';
-    items.push(`<li class="stop${ed ? ' editing' : ''}" data-place="${esc(s.place)}" data-stop="${idx}">
+    const open = state.openStops.has(`${day.day}:${idx}`);
+    items.push(`<li class="stop${ed ? ' editing' : ''}${open ? ' open' : ''}" data-place="${esc(s.place)}" data-stop="${idx}">
       <span class="marker cat${hotel ? ' hotel' : ''}" style="--cat:${CAT[catOf(s.place)].color}">${hotel ? BED : labels[idx]}</span>
-      <div class="stop-body"><div class="name">${esc(pl.name)}</div>
+      <div class="stop-body"><div class="name">${esc(pl.name)}<span class="more-ic" aria-hidden="true">${icon(open ? 'up' : 'down', 14)}</span></div>
+        <div class="eta" data-eta="${idx}"></div>
+        <div class="stop-more">
         <div class="meta">${stopMetaHTML(pl, s.place, day)}</div>
         ${foodHTML(s.place, pl)}
         ${s.note ? `<div class="note${isCaution(s.note) ? ' caution' : ''}">${esc(s.note)}</div>` : ''}
         ${day.stops.findIndex((x) => x.place === s.place) === idx ? incStopHTML(s.place) : ''}
-        <div class="eta" data-eta="${idx}"></div>
         ${guideOf(s.place) ? `<button type="button" class="guide-btn" data-guide="${esc(s.place)}" aria-expanded="${state.openGuides.has(s.place)}">볼 것·주의할 것${icon(state.openGuides.has(s.place) ? 'up' : 'down', 14)}</button>${state.openGuides.has(s.place) ? guideHTML(s.place) : ''}` : ''}
         ${resvBtnHTML(resvKey(day, s.place))}
+        </div>
         ${ed ? editRowHTML(day, idx) : ''}</div>
       <span class="time" data-time="${idx}"></span>
     </li>`);
@@ -1017,7 +1020,8 @@ function renderDay() {
     </section>
     ${editBannerHTML(day)}
     ${flightsOfDay(day).filter((f) => !f.from.startsWith('SFO')).map(flightHTML).join('')}
-    <ol class="timeline">${items.join('')}</ol>
+    <div class="tl-head"><span>${state.compact && !ed ? '장소를 누르면 자세히 보여요' : ''}</span>${ed ? '' : `<button class="btn-ghost sm" type="button" data-act="compact" aria-pressed="${!state.compact}">${state.compact ? '모두 펼치기' : '간단히 보기'}</button>`}</div>
+    <ol class="timeline${state.compact && !ed ? ' compact' : ''}">${items.join('')}</ol>
     ${flightsOfDay(day).filter((f) => f.from.startsWith('SFO')).map(flightHTML).join('')}
     ${ed ? addPanelHTML(day) : ''}
     ${nearbyHTML(day)}
@@ -1094,12 +1098,14 @@ function segHTML(seg) {
     const res = f.total == null || kind !== 'perPerson' ? '' : `<span class="muted num">× ${state.settings.people}명 = ${fmtUSD(f.total)}</span>`;
     fareUI = `<label class="fare"><span>${label}</span><input inputmode="decimal" data-fare="${esc(seg.key)}" value="${input ?? ''}" placeholder="${esc(ph)}" aria-label="${esc(seg.mode.label)} 요금"></label>${res}`;
   }
-  return `<li class="seg" data-seg="${seg.i}" ${modeAttrs(seg.mode)}>${rail}
+  return `<li class="seg${state.openSegs.has(seg.i) ? ' open' : ''}" data-seg="${seg.i}" ${modeAttrs(seg.mode)}>${rail}
     <div class="seg-card" data-seg-card="${seg.i}">
       <div class="seg-top"><span class="mode">${esc(seg.mode.label)}</span>${stat}${extra}</div>${lines}
+      <div class="seg-more">
       <div class="seg-row">${fareUI}<a class="quiet-link dir" href="${mapsDirURL(seg)}" target="_blank" rel="noopener">${icon('nav', 13)}길찾기</a></div>
       ${segZoneHTML(seg)}
       ${viaHTML(seg)}
+      </div>
     </div></li>`;
 }
 
@@ -1834,6 +1840,14 @@ function swapDays(a, b) {
   buildDays();
 }
 function resetDayOrder() { state.dayOrder = {}; LS.set(KEY.dayOrder, {}); buildDays(); }
+/* ---------------- 간단히 보기: 장소·시각·이동만 보이고 누르면 펼친다 ---------------- */
+const compactOn = () => state.compact && !state.editing && state.dayIdx >= 0;
+function toggleStopOpen(li) {
+  const day = state.trip.days[state.dayIdx], k = `${day.day}:${li.dataset.stop}`;
+  const open = li.classList.toggle('open');
+  open ? state.openStops.add(k) : state.openStops.delete(k);
+  const ic = li.querySelector('.more-ic'); if (ic) ic.innerHTML = icon(open ? 'up' : 'down', 14);
+}
 /** 일차 화면 머리의 "날짜 바꾸기" 선택 */
 function swapPickHTML(day) {
   if (dayFixedReason(day.day)) return '';
@@ -2397,8 +2411,10 @@ function onEditAction(act, idx) {
   if (act.startsWith('live-')) { liveAction(act, day); return; }
   if (act === 'print-all') { printDays(state.trip.days.map((_, k) => k)); return; }
   if (act === 'order-reset') { resetDayOrder(); toast('일정을 원래 날짜로 되돌렸어요'); renderOverview(); return; }
+  if (act === 'goto-order') { if (state.dayIdx >= 0) selectDay(-1); requestAnimationFrame(() => $('#dayOrder')?.scrollIntoView({ block: 'start', behavior: SMOOTH() })); return; }
   if (act === 'sos') { selectDay(-1); requestAnimationFrame(() => $('#sos')?.scrollIntoView({ block: 'start' })); return; }
   if (act === 'nearby') { state.showNearby = state.showNearby === false; LS.set(KEY.nearby, state.showNearby); const keep = $('#day').scrollTop; renderDay(); $('#day').scrollTop = keep; return; }
+  if (act === 'compact') { state.compact = !state.compact; LS.set(KEY.compact, state.compact); state.openStops.clear(); state.openSegs.clear(); const keep = $('#day').scrollTop; renderDay(); $('#day').scrollTop = keep; return; }
   if (act === 'edit') { state.editing = !state.editing; const keep = $('#day').scrollTop; renderDay(); $('#day').scrollTop = keep; return; }
   if (act === 'reset-day') { if (confirm(`${day.day}일차를 원래 일정으로 되돌릴까요?`)) resetDay(day); return; }
   if (act === 'suggest-order') {
@@ -2645,7 +2661,7 @@ function renderOverview() {
     <div class="day-head">
       <div class="eyebrow">전체 <span>${days.length}일, ${state.settings.people}명</span></div>
       <h2>${first.m}월 ${first.d}일 ${first.wd}요일 ~ ${last.m}월 ${last.d}일 ${last.wd}요일</h2>
-      <div class="head-meta"><button class="btn-ghost sm" type="button" data-act="print-all">전체 일정 인쇄·PDF</button></div>
+      <div class="head-meta head-btns"><button class="btn-ghost sm" type="button" data-act="goto-order">날짜 바꾸기</button><button class="btn-ghost sm" type="button" data-act="sos">긴급 연락처</button><button class="btn-ghost sm" type="button" data-act="print-all">전체 일정 인쇄·PDF</button></div>
     </div>
     <section class="today" aria-label="전체 이동 요약">
       <dl class="summary" id="summary"></dl>
@@ -3216,8 +3232,14 @@ function bindUI() {
     const sgs = e.target.closest('[data-seg-strip]'); if (sgs) { focusSeg(+sgs.dataset.segStrip); return; }
     if (e.target.closest('.guide')) return;
     const st = e.target.closest('.stop, .st');
-    if (st) { state.view?.focusMarker(st.dataset.place); if (st.classList.contains('stop') && guideOf(st.dataset.place) && !state.editing) toggleGuide(st.dataset.place, true); return; }
-    const sc = e.target.closest('[data-seg-card]'); if (sc) focusSeg(+sc.dataset.segCard);
+    if (st) {
+      state.view?.focusMarker(st.dataset.place);
+      if (st.classList.contains('stop') && compactOn()) { if (!e.target.closest('.stop-more')) toggleStopOpen(st); return; }
+      if (st.classList.contains('stop') && guideOf(st.dataset.place) && !state.editing) toggleGuide(st.dataset.place, true);
+      return;
+    }
+    const sc = e.target.closest('[data-seg-card]');
+    if (sc) { focusSeg(+sc.dataset.segCard); if (compactOn() && !e.target.closest('.seg-more')) { const li = sc.closest('.seg'), i = +sc.dataset.segCard; li.classList.toggle('open') ? state.openSegs.add(i) : state.openSegs.delete(i); } }
   });
   $('#day').addEventListener('keydown', (e) => { const row = e.target.closest('.ov tr[data-idx]'); if (row && e.key === 'Enter') selectDay(+row.dataset.idx); });
   $('#day').addEventListener('submit', (e) => {
