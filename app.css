@@ -558,3 +558,33 @@ input:not([type="checkbox"]):not([type="radio"]), select { border-color: var(--l
 #app.hide-cat-hotel .marker[data-cat="hotel"], #app.hide-cat-food .marker[data-cat="food"], #app.hide-cat-sight .marker[data-cat="sight"],
 #app.hide-cat-shop .marker[data-cat="shop"], #app.hide-cat-transit .marker[data-cat="transit"] { display: none; }
 .lodge-bk { font-size: 12px; line-height: 18px; color: var(--text-2); margin: 6px 0 0; }
+
+/* ---------- 날짜 바꾸기 ---------- */
+.day-order { margin-top: 32px; }
+.day-order h3, .sos h3 { font-size: 15px; font-weight: 500; margin: 0 0 8px; }
+.day-order ol { list-style: none; margin: 8px 0 12px; padding: 0; }
+.day-order li { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.day-order .order-date { flex: none; width: 112px; color: var(--text-3); font-size: 13px; font-variant-numeric: tabular-nums; }
+.day-order .order-date b { color: var(--text); font-weight: 500; }
+.day-order .order-title { flex: 1; min-width: 0; line-height: 20px; }
+.day-order .order-wx { color: var(--text-3); font-size: 12px; }
+.day-order li.fixed .order-title { color: var(--text-3); }
+.day-order .order-fixed { flex: none; font-size: 12px; color: var(--text-3); }
+.day-order .order-ctl { flex: none; display: flex; gap: 4px; }
+.icon-btn { width: 36px; padding: 0 !important; display: inline-flex; align-items: center; justify-content: center; }
+.icon-btn[disabled] { opacity: 0.3; cursor: default; }
+.hint.caution { color: var(--warn, #b45309); }
+
+/* ---------- 긴급 연락처 ---------- */
+.sos { margin-top: 32px; }
+.sos > ul { list-style: none; margin: 0; padding: 0; }
+.sos > ul > li { padding: 12px 0; border-bottom: 1px solid var(--line); font-size: 14px; line-height: 20px; }
+.sos-name { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.sos-name b { font-weight: 500; }
+.sos-name span { font-size: 12px; color: var(--text-3); }
+.sos-tels { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 4px; }
+.sos-tels a { display: inline-flex; align-items: center; text-decoration: none; color: var(--text); font-variant-numeric: tabular-nums; }
+.sos li p { margin: 4px 0 0; color: var(--text-2); font-size: 13px; }
+.sos-tips { margin: 12px 0; padding-left: 18px; font-size: 13px; line-height: 20px; color: var(--text-2); }
+.sos-memo { display: grid; gap: 4px; margin-top: 12px; font-size: 13px; color: var(--text-2); }
+.sos-memo textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 14px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg, #fff); color: var(--text); }
