@@ -10,7 +10,7 @@ const LS = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* 저장 불가 환경 */ } },
   del(k) { try { localStorage.removeItem(k); } catch { /* noop */ } },
 };
-const KEY = { wx: 'tp.weather.v1', checks: 'tp.checks.v1', transit: 'tp.transitRoutes.v1', settings: 'tp.settings.v1', fares: 'tp.fares.v1', osm: 'tp.osmRoutes.v1', gplaces: 'tp.gPlaces.v1', day: 'tp.day.v1', mapBig: 'tp.mapBig.v1', nearby: 'tp.nearby.v1', minRating: 'tp.minRating.v1', gUsage: 'tp.gUsage.v1', edits: 'tp.edits.v1', lodging: 'tp.lodging.v1', quotes: 'tp.lodgingQuotes.v1', fx: 'tp.fx.v1', customLodging: 'tp.customLodging.v1', resv: 'tp.resv.v1', dom: 'tp.domestic.v1', zones: 'tp.zones.v1', offline: 'tp.offline.v1', progress: 'tp.progress.v1', simNow: 'tp.simNow.v1', catHide: 'tp.catHide.v1' };
+const KEY = { wx: 'tp.weather.v1', checks: 'tp.checks.v1', transit: 'tp.transitRoutes.v1', settings: 'tp.settings.v1', fares: 'tp.fares.v1', osm: 'tp.osmRoutes.v1', gplaces: 'tp.gPlaces.v1', day: 'tp.day.v1', mapBig: 'tp.mapBig.v1', nearby: 'tp.nearby.v1', minRating: 'tp.minRating.v1', gUsage: 'tp.gUsage.v1', edits: 'tp.edits.v1', lodging: 'tp.lodging.v1', quotes: 'tp.lodgingQuotes.v1', fx: 'tp.fx.v1', customLodging: 'tp.customLodging.v1', resv: 'tp.resv.v1', dom: 'tp.domestic.v1', zones: 'tp.zones.v1', offline: 'tp.offline.v1', progress: 'tp.progress.v1', simNow: 'tp.simNow.v1', catHide: 'tp.catHide.v1', dayOrder: 'tp.dayOrder.v1', sos: 'tp.sosMemo.v1' };
 const DEFAULT_SETTINGS = { people: 3, engine: 'auto', apiKey: '', currency: 'USD', fxManual: null, uber: { base: 3, mile: 2, min: 0.4, floor: 10 } };
 const GPLACE_COORD_TTL = 30 * 864e5; // Google 좌표는 30일까지만 보관 (Place ID는 무기한 허용)
 
@@ -25,7 +25,7 @@ const state = {
   dayIdx: 0, engine: 'osm', view: null, segs: [], token: 0,
   gRouteMem: new Map(), gPlaceCoords: {},
   baseDays: {}, edits: { days: {}, places: {} }, editing: false,
-  defaultDays: [], lodgingSel: LS.get(KEY.lodging, {}), quotes: LS.get(KEY.quotes, {}), optUber: {},
+  defaultDays: [], dayOrder: LS.get(KEY.dayOrder, {}), dayOrderOff: false, lodgingSel: LS.get(KEY.lodging, {}), quotes: LS.get(KEY.quotes, {}), optUber: {},
 };
 const saveSettings = () => LS.set(KEY.settings, state.settings);
 
@@ -1000,10 +1000,12 @@ function renderDay() {
       <div class="head-meta">
         ${stay ? `<span class="stay">${BED}${esc(stay.name)}</span>` : '<span class="stay">숙박 없음</span>'}
         ${lodgingPickHTML(day)}
+        ${swapPickHTML(day)}
         <span class="wx" id="wx"></span>
         ${tzNote(day)}
         <button class="btn-ghost sm" type="button" data-act="share-day">일정 공유</button>
         <button class="btn-ghost sm" type="button" data-act="print-day">인쇄·PDF</button>
+        <button class="btn-ghost sm" type="button" data-act="sos">긴급 연락처</button>
         ${mapsDayURL(day) ? `<a class="quiet-link day-dir" href="${mapsDayURL(day)}" target="_blank" rel="noopener" title="자동차 기준, 경유지 최대 9곳. 대중교통 구간은 반영되지 않아요">${icon('nav', 13)}Google 지도로 하루 열기</a>` : ''}
       </div>
     </div>
@@ -1113,7 +1115,7 @@ function guideHTML(id) {
 }
 /* ---------------- 예약 메모: 이 기기에만 저장(공개 저장소·공유 링크·trip.json 내보내기에는 넣지 않는다) ---------------- */
 state.openResv = new Set();
-const resvKey = (day, place) => `${day.day}|${place}`;
+const resvKey = (day, place) => `${srcDay(day)}|${place}`; // 예약 메모는 일정 내용을 따라간다(날짜 바꾸기)
 const resvOf = (k) => LS.get(KEY.resv, {})[k] || null;
 function resvLabel(k) { const r = resvOf(k); return r && (r.t || r.m) ? `예약 ${r.t ? esc(r.t) : '메모'} 있음` : '예약·메모'; }
 function resvBtnHTML(k) {
@@ -1757,6 +1759,96 @@ function buildDays() {
     if (ed?.stops?.length) { d.stops = clone(ed.stops); d.edited = true; d.baseChanged = ed.base !== stopsSig(state.baseDays[d.day]); }
     return d;
   });
+  state.trip.days = applyDayOrder(state.trip.days);
+}
+/* ---------------- 날짜 바꾸기: 고정일이 아닌 날끼리 일정 내용을 통째로 바꾼다 ----------------
+   tp.dayOrder.v1 = { "<날짜의 일차>": <가져올 일정의 일차> }. 날짜(요일·날씨·운영시간 판단)는 그대로, 내용만 옮긴다.
+   옮긴 날은 day.src = 원래 일차. 편집·예약 메모는 원래 일차(내용)를 따라간다.
+   숙소 id는 그 날짜의 숙소로 바꾼다(나눠 묵기에서 워프 날 일정을 유니언 스퀘어 날로 옮기는 경우 등) */
+const homeOf = (stops) => stops?.[0]?.place;
+/** 같은 숙소 슬롯 계열(hotelSF·hotelSF2)의 숙소 id를 home으로 바꾼 복사본 */
+function remapHome(stops, home) {
+  const fam = slotOfPlace(home);
+  return stops.map((st) => (fam && slotOfPlace(st.place) === fam ? { ...st, place: home } : { ...st }));
+}
+/** 그날을 다른 날과 바꿀 수 없는 이유(없으면 null). trip.json days[].fixed, 숙소가 바뀌는 날, 숙소에서 시작·끝나지 않는 날 */
+function dayFixedReason(dayNum) {
+  const d0 = state.defaultDays.find((d) => d.day === dayNum); if (d0?.fixed) return d0.fixed;
+  const b = state.baseDays[dayNum]; if (!b?.length) return '일정 없음';
+  const first = b[0].place, last = b[b.length - 1].place;
+  if (!slotOfPlace(first)) return '숙소에서 시작하지 않는 날';
+  if (first !== last) return '숙소를 옮기는 날';
+  return null;
+}
+const movableDayNums = () => state.defaultDays.map((d) => d.day).filter((n) => !dayFixedReason(n));
+function applyDayOrder(days) {
+  state.dayOrderOff = false;
+  const ent = Object.entries(state.dayOrder || {}).map(([t, v]) => [+t, +v]).filter(([t, v]) => t !== v);
+  if (!ent.length) return days;
+  const M = new Set(movableDayNums()), tg = new Set(ent.map(([t]) => t)), src = new Set(ent.map(([, v]) => v));
+  // 바꿀 수 있는 날끼리의 순열일 때만 적용(숙소를 바꿔 고정일이 달라지면 원래 순서로 보이고 안내)
+  if (!ent.every(([t, v]) => M.has(t) && M.has(v)) || src.size !== ent.length || [...src].some((v) => !tg.has(v))) { state.dayOrderOff = true; return days; }
+  const byDay = new Map(days.map((d) => [d.day, d]));
+  return days.map((d) => {
+    const v = state.dayOrder[d.day]; if (v == null || +v === d.day) return d;
+    const c = byDay.get(+v), home = homeOf(state.baseDays[d.day]);
+    const stops = remapHome(c.stops, home);
+    if (home !== homeOf(c.stops)) { // 숙소가 달라졌으면 숙소에 닿는 구간 이동수단을 거리에 맞춰 고친다
+      stops.forEach((b, i) => {
+        if (!i) return; const a = stops[i - 1];
+        if (a.place !== home && b.place !== home) return;
+        const ca = coordOf(a.place), cb = coordOf(b.place); if (!ca || !cb) return;
+        const m = distM(ca, cb);
+        if (b.mode === 'walk' && m > 1300) b.mode = 'uber';
+        else if (b.mode === 'uber' && m <= 1200) b.mode = 'walk';
+        else if (b.mode === 'transit' && m <= 800) { b.mode = 'walk'; delete b.transitModes; }
+      });
+    }
+    return { ...c, day: d.day, date: d.date, src: c.day, stops };
+  });
+}
+const srcDay = (day) => day.src ?? day.day;
+/** 날짜 a와 b의 일정 내용을 맞바꾼다(날짜의 일차 번호) */
+function swapDays(a, b) {
+  if (a === b) return;
+  const o = { ...(state.dayOrderOff ? {} : state.dayOrder) }, cur = (n) => +(o[n] ?? n);
+  const ca = cur(a), cb = cur(b); o[a] = cb; o[b] = ca;
+  Object.keys(o).forEach((k) => { if (+o[k] === +k) delete o[k]; });
+  state.dayOrder = o; LS.set(KEY.dayOrder, o);
+  buildDays();
+}
+function resetDayOrder() { state.dayOrder = {}; LS.set(KEY.dayOrder, {}); buildDays(); }
+/** 일차 화면 머리의 "날짜 바꾸기" 선택 */
+function swapPickHTML(day) {
+  if (dayFixedReason(day.day)) return '';
+  const others = state.trip.days.filter((d) => d.day !== day.day && !dayFixedReason(d.day));
+  if (!others.length) return '';
+  return `<label class="lodging-pick swap-pick"><span>날짜 바꾸기</span><select data-swap="${day.day}"><option value="">다른 날과 바꾸기…</option>${others.map((d) => { const p = dateParts(d.date); return `<option value="${d.day}">${d.day}일차(${p.m}/${p.d} ${p.wd}) ${esc(d.title || '')}</option>`; }).join('')}</select></label>`;
+}
+/** 전체 탭: 날짜별 일정 순서. 바꿀 수 있는 날은 위·아래로 옮기고, 예보가 나오면(16일 전부터) 날씨를 같이 보여 준다 */
+function dayOrderHTML() {
+  const days = state.trip.days, mov = days.filter((d) => !dayFixedReason(d.day)).map((d) => d.day);
+  if (mov.length < 2) return '';
+  const changed = days.some((d) => d.src != null);
+  const rows = days.map((d) => {
+    const p = dateParts(d.date), why = dayFixedReason(d.day), k = mov.indexOf(d.day);
+    const ctl = why ? `<span class="order-fixed">고정 · ${esc(why)}</span>`
+      : `<span class="order-ctl"><button type="button" class="btn-ghost sm icon-btn" data-swap-to="${d.day}:${mov[k - 1] ?? ''}" ${k > 0 ? '' : 'disabled'} aria-label="${d.day}일차 일정을 앞 날짜로">${icon('up', 16)}</button><button type="button" class="btn-ghost sm icon-btn" data-swap-to="${d.day}:${mov[k + 1] ?? ''}" ${k < mov.length - 1 ? '' : 'disabled'} aria-label="${d.day}일차 일정을 뒤 날짜로">${icon('down', 16)}</button></span>`;
+    return `<li class="${why ? 'fixed' : 'movable'}"><span class="order-date"><b>${d.day}일차</b> ${p.m}/${p.d} ${p.wd}</span><span class="order-title">${esc(d.title || '')}${d.src != null ? ` <em class="edited">원래 ${d.src}일차</em>` : ''}<span class="order-wx" data-order-wx="${d.day}"></span></span>${ctl}</li>`;
+  }).join('');
+  return `<section class="day-order" id="dayOrder"><h3>날짜 바꾸기</h3>
+    <p class="hint">실리콘밸리·워리어스 경기·출국처럼 날짜가 정해진 날은 고정, 나머지 날은 위·아래 버튼으로 일정을 통째로 맞바꿔요. 날씨 예보(16일 전부터)를 보고 금문교 날을 맑은 날로 옮기는 식으로 쓰면 돼요. 이 기기에만 저장돼요.</p>
+    ${state.dayOrderOff ? '<p class="hint caution">지금 숙소 선택에서는 저장해 둔 순서를 쓸 수 없어 원래 순서로 보여요(숙소를 옮기는 날이 바뀜).</p>' : ''}
+    <ol>${rows}</ol>
+    ${changed ? '<button type="button" class="btn-ghost sm" data-act="order-reset">원래 순서로</button>' : ''}</section>`;
+}
+async function loadOrderWeather() {
+  for (const d of state.trip.days) {
+    const el = document.querySelector(`[data-order-wx="${d.day}"]`); if (!el) return;
+    const ahead = wxDaysAhead(d); if (ahead < 0 || ahead > 15) continue;
+    const w = await fetchWeather(d); const el2 = document.querySelector(`[data-order-wx="${d.day}"]`);
+    if (w && el2) el2.textContent = ` · ${wxText(w.code)} ${Math.round(w.max)}°${w.pop != null ? ` 강수 ${w.pop}%` : ''}`;
+  }
 }
 function setLodging(slot, key) {
   if (lodgingChoice(slot) === key) return;
@@ -2004,21 +2096,23 @@ function updateLodgingNums() {
 }
 function saveEdits() { LS.set(KEY.edits, state.edits); }
 function commitDay(day) {
-  const base = state.baseDays[day.day];
-  const key = editKey(day.day);
-  if (key !== String(day.day) && isDefaultLodging(day.day)) delete state.edits.days[String(day.day)]; // 예전 형식 키 정리
-  if (stopsSig(day.stops) === stopsSig(base)) { delete state.edits.days[key]; day.edited = false; day.baseChanged = false; }
-  else { state.edits.days[key] = { stops: clone(day.stops), base: stopsSig(base), at: new Date().toISOString() }; day.edited = true; }
+  const n = srcDay(day), base = state.baseDays[n];
+  const key = editKey(n);
+  if (key !== String(n) && isDefaultLodging(n)) delete state.edits.days[String(n)]; // 예전 형식 키 정리
+  // 다른 날짜로 옮긴 일정이면 숙소 id를 원래 날의 숙소로 되돌려 저장(순서를 되돌려도 맞게)
+  const stops = day.src != null ? remapHome(day.stops, homeOf(base)) : day.stops;
+  if (stopsSig(stops) === stopsSig(base)) { delete state.edits.days[key]; day.edited = false; day.baseChanged = false; }
+  else { state.edits.days[key] = { stops: clone(stops), base: stopsSig(base), at: new Date().toISOString() }; day.edited = true; }
   saveEdits();
   const keep = $('#day').scrollTop;
   renderDay();
   $('#day').scrollTop = keep;
 }
 function resetDay(day) {
-  day.stops = clone(state.baseDays[day.day]); delete state.edits.days[editKey(day.day)];
-  if (isDefaultLodging(day.day)) delete state.edits.days[String(day.day)];
-  day.edited = false; day.baseChanged = false;
-  saveEdits(); renderDay(); toast(`${day.day}일차를 원래 일정으로 되돌렸어요`);
+  const n = srcDay(day);
+  delete state.edits.days[editKey(n)];
+  if (isDefaultLodging(n)) delete state.edits.days[String(n)];
+  saveEdits(); buildDays(); renderDay(); toast(`${day.day}일차를 원래 일정으로 되돌렸어요`);
 }
 function resetAllEdits() {
   state.edits.days = {}; saveEdits(); buildDays();
@@ -2278,6 +2372,8 @@ function onEditAction(act, idx) {
   if (act === 'print-day') { printDays([state.dayIdx]); return; }
   if (act.startsWith('live-')) { liveAction(act, day); return; }
   if (act === 'print-all') { printDays(state.trip.days.map((_, k) => k)); return; }
+  if (act === 'order-reset') { resetDayOrder(); toast('일정을 원래 날짜로 되돌렸어요'); renderOverview(); return; }
+  if (act === 'sos') { selectDay(-1); requestAnimationFrame(() => $('#sos')?.scrollIntoView({ block: 'start' })); return; }
   if (act === 'nearby') { state.showNearby = state.showNearby === false; LS.set(KEY.nearby, state.showNearby); const keep = $('#day').scrollTop; renderDay(); $('#day').scrollTop = keep; return; }
   if (act === 'edit') { state.editing = !state.editing; const keep = $('#day').scrollTop; renderDay(); $('#day').scrollTop = keep; return; }
   if (act === 'reset-day') { if (confirm(`${day.day}일차를 원래 일정으로 되돌릴까요?`)) resetDay(day); return; }
@@ -2498,6 +2594,21 @@ function exportTripJSON() {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
+/* ---------------- 긴급 연락처(trip.json emergency + 이 기기 메모) ---------------- */
+const telHref = (t) => `tel:${String(t).replace(/[^\d+]/g, '')}`;
+function sosHTML() {
+  const E = state.trip.emergency; if (!E?.items?.length) return '';
+  return `<section class="sos" id="sos"><h3>긴급 연락처</h3>
+    <ul>${E.items.map((x) => `<li><div class="sos-name"><b>${esc(x.name)}</b>${x.hours ? `<span>${esc(x.hours)}</span>` : ''}</div>
+      <div class="sos-tels">${(x.tels || []).map((t) => `<a class="btn-ghost sm" href="${telHref(t.tel)}">${esc(t.label ? `${t.label} ` : '')}${esc(t.tel)}</a>`).join('')}</div>
+      ${x.note ? `<p>${esc(x.note)}</p>` : ''}
+      ${x.addr ? `<p><a class="quiet-link" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(x.addr)}" target="_blank" rel="noopener">${esc(x.addr)}</a></p>` : ''}
+      ${x.url ? `<p><a class="quiet-link" href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.urlLabel || '공식 사이트')}${icon('ext', 12)}</a></p>` : ''}</li>`).join('')}</ul>
+    ${(E.tips || []).length ? `<ul class="sos-tips">${E.tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
+    <label class="sos-memo"><span>내 연락처 메모(여행자보험·카드 분실신고·항공사 등)</span><textarea data-sos-memo rows="3" placeholder="예: 여행자보험 긴급지원 +82-…">${esc(LS.get(KEY.sos, ''))}</textarea></label>
+    <p class="hint">${esc(E.note || '')} 메모는 이 기기에만 저장돼요.</p></section>`;
+}
+
 /* ---------------- 전체 요약 ---------------- */
 function renderOverview() {
   const token = ++state.token;
@@ -2520,6 +2631,8 @@ function renderOverview() {
       <thead><tr><th>일차</th><th>이동</th><th>교통비</th><th>입장료</th></tr></thead>
       <tbody>${days.map((d, k) => { const p = dateParts(d.date); return `<tr data-idx="${k}" tabindex="0"><td><b>${d.day}일차</b> <span>${p.m}/${p.d} ${p.wd}</span><div class="ov-title">${esc(d.title || '')}${d.edited ? ' <em class="edited">편집함</em>' : ''}</div></td><td data-c="time">…</td><td data-c="fare">…</td><td data-c="adm">…</td></tr>`; }).join('')}</tbody>
     </table>
+    ${dayOrderHTML()}
+    ${sosHTML()}
     ${(state.trip.flights || []).length ? `<section class="flights"><h3>항공편</h3>${state.trip.flights.map(flightHTML).join('')}</section>` : ''}
     ${lodgingCompareHTML()}
     ${(state.trip.extras || []).length ? `<section class="extras"><h3>요금 말고 더 드는 돈</h3><ul>${state.trip.extras.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></section>` : ''}
@@ -2532,6 +2645,7 @@ function renderOverview() {
     </div>`;
   updateCheckCount();
   updateLodgingNums();
+  loadOrderWeather();
   // 지도: 모든 날의 장소(번호 = 일차)와 동선
   const v = state.view;
   endFlightMap(); v?.clear(); applyZones();
@@ -3060,6 +3174,8 @@ function bindUI() {
     if (ld) { const [slot, k] = ld.dataset.lodgingDel.split(':'); if (confirm('직접 고른 숙소를 지울까요?')) deleteCustomLodging(slot, k); return; }
     const ls = e.target.closest('[data-lodging-set]');
     if (ls) { const [slot, k] = ls.dataset.lodgingSet.split(':'); setLodging(slot, k); return; }
+    const swt = e.target.closest('[data-swap-to]');
+    if (swt) { const [x, y] = swt.dataset.swapTo.split(':').map(Number); if (!y) return; swapDays(x, y); renderOverview(); requestAnimationFrame(() => document.querySelector(`[data-swap-to^="${y}:"]`)?.focus()); return; }
     const act = e.target.closest('[data-act]');
     if (act && !act.disabled) {
       if (act.dataset.act === 'pick') pickSearchHit(+act.dataset.idx); else onEditAction(act.dataset.act, +act.dataset.idx);
@@ -3084,6 +3200,9 @@ function bindUI() {
     const rv = e.target.closest('[data-resv]'); if (rv) { saveResv(rv); return; }
     const edit = e.target.closest('[data-edit]'); if (edit) { onEditChange(edit); return; }
     const lp = e.target.closest('[data-lodging]'); if (lp) { setLodging(lp.dataset.lodging, lp.value); return; }
+    const sw = e.target.closest('[data-swap]');
+    if (sw) { if (!sw.value) return; const a = +sw.dataset.swap, b = +sw.value; swapDays(a, b); toast(`${a}일차와 ${b}일차 일정을 맞바꿨어요`); selectDay(state.trip.days.findIndex((d) => d.day === b)); return; }
+    const sm = e.target.closest('[data-sos-memo]'); if (sm) { LS.set(KEY.sos, sm.value); toast('이 기기에 저장했어요'); return; }
     const cp = e.target.closest('[data-cprice]');
     if (cp) {
       const [slot, k, field] = cp.dataset.cprice.split(':');
